@@ -10,15 +10,22 @@ My Visit Summary is a patient-facing SMART on FHIR web app that helps a patient 
 
 **Start here:** https://payegabie.github.io/Gabiepaye-patient-summary/launch.html
 
-> **Note:** GitHub Pages publishes the `main` branch. The features described in this README are on the `project-1` branch and appear on the live site after `project-1` is merged into `main`. Until then, the live site shows the earlier starter version.
+> **Note:** GitHub Pages publishes the `main` branch. The features described in this README are live there now.
 
-1. **Open `launch.html`.** You briefly see "Starting patient sign-in…", then the browser goes to the SMART sandbox.
-2. **Patient Login (sandbox page).** Choose a patient from the dropdown.
-   - Recommended: **Bret Abdul Hayes**. He has current and past problems, current and past medications (including some whose names come from a separate Medication record), immunizations, and blood pressure, HDL and LDL results.
-   - Second example: **Abdul Koepp**. He has height, blood pressure, HDL and LDL results and repeated flu vaccines.
-   - None of the 10 patients in this dropdown has allergy records, so Allergies will say "None recorded in your health record." To see allergies, use the patient picker below with the recommended patient **Mrs. Reyna Ziemann** (10 allergy records).
-3. **Authorize App Launch (sandbox page).** The sandbox shows the app and the scopes it asks for. Approve the launch.
-4. **The summary (`index.html`).** You come back to the app and see, in white cards on a sky blue page:
+### Recommended: the patient picker (`launch/launch.html`)
+
+**Start here:** https://payegabie.github.io/Gabiepaye-patient-summary/launch/launch.html
+
+The flow is: **Browse patients → choose patient → Patient Login (authentication) → Authorize App Launch (authorization, showing the scopes) → summary**.
+
+1. **Choose a patient (this app).** Click **Browse patients**. The SMART Patient Browser opens in a pop-up window. If nothing opens, allow pop-ups for this site and try again.
+2. **Search and select a recommended patient:**
+   - **Mrs. Reyna Ziemann.** Search **"Ziemann"** (born 1974-02-28). She has 10 allergy records, as well as blood pressure, HDL and LDL results. Best for seeing allergies.
+   - **Bret Abdul Hayes.** Search **"Hayes"** and pick Bret Abdul Hayes. He has current and past problems, current and past medications (including some whose names come from a separate Medication record), immunizations, and blood pressure, HDL and LDL results. He has no allergy records.
+3. **Submit.** Use the patient browser's submit button. The pop-up closes and sign-in starts for that patient.
+4. **Patient Login (sandbox page, authentication).** The sandbox shows its login page for the patient you chose. Sign in as that patient.
+5. **Authorize App Launch (sandbox page, authorization).** The sandbox shows the app and the scopes it asks for (see section 2). Approve the launch.
+6. **The summary (`index.html`).** You come back to the app and see, in white cards on a sky blue page:
    - **Patient:** name, gender, birth date, age
    - **Next appointment:** entered by you (see section 6)
    - **Problems:** current and past (past is collapsed)
@@ -28,15 +35,15 @@ My Visit Summary is a patient-facing SMART on FHIR web app that helps a patient 
    - **Recent results:** height, blood pressure, HDL, LDL
    - A **Print my summary** button at the top, and **Sign out**
 
-### Optional: choose any sandbox patient (recommended for allergies: Mrs. Reyna Ziemann)
+### Alternative: the sandbox's dropdown (`launch.html`)
 
-The sandbox's Patient Login dropdown only lists 10 patients. To pick from every sandbox patient, use the patient picker instead. **Recommended patient to see allergies: Mrs. Reyna Ziemann**, who has 10 allergy records.
+https://payegabie.github.io/Gabiepaye-patient-summary/launch.html skips the picker:
 
-1. Open https://payegabie.github.io/Gabiepaye-patient-summary/launch/launch.html ("Choose a patient").
-2. Click **Browse patients**. The SMART Patient Browser opens in a pop-up window. If nothing opens, allow pop-ups for this site and try again.
-3. Search the name **Ziemann** and select **Mrs. Reyna Ziemann** (born 1974-02-28). She has 10 allergy records, as well as blood pressure, HDL and LDL results.
-4. Use the patient browser's submit button. The pop-up closes and sign-in starts for that patient. The sandbox skips its Patient Login dropdown, because the patient is already chosen.
-5. Approve the launch on **Authorize App Launch**. You come back to the same summary page (`index.html`), now showing that patient's allergies.
+1. You briefly see "Starting patient sign-in…".
+2. The sandbox's **Patient Login** page shows a dropdown of sample patients. Choose one.
+3. Approve the launch on **Authorize App Launch**. You come back to the same summary.
+
+The patients in that dropdown are chosen by the sandbox and may vary over time. One example is **Abdul Koepp**, who has height, blood pressure, HDL and LDL results and repeated flu vaccines. To be sure of finding a specific patient, use the patient picker above.
 
 Other pages: `index.html` opened without signing in shows a "Sign in" link. `health.html` is a simple static-hosting check.
 
@@ -48,7 +55,7 @@ No build step and no install. From the project folder:
 python3 -m http.server 8000
 ```
 
-Then open http://localhost:8000/launch.html (or http://localhost:8000/launch/launch.html for the patient picker) and follow the same steps. Both return to http://localhost:8000/index.html, because `redirectUri` is relative (see section 2).
+Then open http://localhost:8000/launch/launch.html (patient picker) or http://localhost:8000/launch.html (dropdown) and follow the same steps. Both return to http://localhost:8000/index.html, because `redirectUri` is relative (see section 2).
 
 ## 2. SMART workflow and settings
 
@@ -194,7 +201,7 @@ Eight commits on `project-1`, plus README updates.
 
 ### Known limitations
 
-- **Live site:** it shows these features only after `project-1` is merged into `main` (see section 1).
+- **Live site:** GitHub Pages serves the `main` branch, so the live site shows only what has been merged into `main`. A change appears there a few minutes after it is merged (see section 1).
 - **Recent results:** covers four measures only. A result recorded under a LOINC code the app doesn't list will show as "Not recorded".
 - **Problems ordering:** problems are listed "disorders first" based only on whether their text ends in "(disorder)". Some conditions recorded without that label go under "Other findings and situations" instead. For Reyna Ziemann, for example, this includes Hypertension and Prediabetes. Nothing is hidden; only the order and subheading are affected.
 - **Height:** converted to feet and inches only when the server sends centimeters. Other units are shown as sent.
