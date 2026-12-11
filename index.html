@@ -69,14 +69,18 @@
   </main>
   <script>
     // LOINC codes the Recent results section asks the server for.
+    // Each row accepts a list of codes, because servers record the same thing
+    // under different codes. The SMART sandbox (Synthea data) stores the blood
+    // pressure panel as 55284-4 instead of 85354-9, and LDL as 18262-6
+    // (LDL, calculated) instead of 13457-7.
     var LOINC = "http://loinc.org";
     var CODES = {
-      height: "8302-2",
-      bpPanel: "85354-9",
-      systolic: "8480-6",
-      diastolic: "8462-4",
-      hdl: "2085-9",
-      ldl: "13457-7"
+      height: ["8302-2"],
+      bpPanel: ["85354-9", "55284-4"],
+      systolic: ["8480-6"],
+      diastolic: ["8462-4"],
+      hdl: ["2085-9"],
+      ldl: ["13457-7", "18262-6"]
     };
 
     // Messages shown when a section cannot be filled. A failed request must
@@ -110,6 +114,8 @@
 
     // Requests: the signed-in Patient, then one search each for Condition,
     // AllergyIntolerance, MedicationRequest and Immunization for that patient.
+    // Immunizations follow every page, so the dose counts are complete.
+    // Observations are not searched here: Recent results has its own search.
     // Each search result says whether it worked (ok) and what it found (items),
     // so the page can tell "none recorded" apart from "could not load".
     // If the Patient read itself fails, the page shows the error message instead.
@@ -120,7 +126,7 @@
         search(client, "Condition", id),
         search(client, "AllergyIntolerance", id),
         search(client, "MedicationRequest", id),
-        search(client, "Immunization", id)
+        search(client, "Immunization", id, true)
       ]).then(function (rows) {
         return {
           patient: rows[0],
@@ -133,21 +139,33 @@
     }
 
     // Requests: GET <type>?patient=<signed-in patient id>&_count=20.
+    // With allPages, it follows every "next" link (pageLimit 0) instead of
+    // stopping at the first 20.
     // Reads Bundle.entry[].resource and keeps only resources of the requested
     // type (a server can also include an OperationOutcome).
     // Returns { ok: true, items: [...] } when the search worked, even if it found
     // nothing, and { ok: false, items: [] } when the request failed or the
     // server did not send back a search Bundle. It never turns a failure into
     // an empty list.
-    function search(client, type, patientId) {
-      return client.request(type + "?patient=" + encodeURIComponent(patientId) + "&_count=20")
-        .then(function (bundle) {
-          if (!bundle || bundle.resourceType !== "Bundle") {
+    function search(client, type, patientId, allPages) {
+      var url = type + "?patient=" + encodeURIComponent(patientId) + "&_count=20";
+      return client.request(url, allPages ? { pageLimit: 0 } : {})
+        .then(function (response) {
+          // With pageLimit 0 the client returns one Bundle per page.
+          var bundles = Array.isArray(response) ? response : [response];
+          var allBundles = bundles.every(function (bundle) {
+            return bundle && bundle.resourceType === "Bundle";
+          });
+          if (!bundles.length || !allBundles) {
             return { ok: false, items: [] };
           }
-          var items = (bundle.entry || [])
-            .map(function (entry) { return entry && entry.resource; })
-            .filter(function (resource) { return resource && resource.resourceType === type; });
+          var items = [];
+          bundles.forEach(function (bundle) {
+            (bundle.entry || []).forEach(function (entry) {
+              var resource = entry && entry.resource;
+              if (resource && resource.resourceType === type) items.push(resource);
+            });
+          });
           return { ok: true, items: items };
         })
         .catch(function () { return { ok: false, items: [] }; });
@@ -170,7 +188,46 @@
       fillList("problems", "problems", data.problems, function (item) { return codeText(item.code); });
       fillList("allergies", "allergies", data.allergies, function (item) { return codeText(item.code); });
       fillList("medications", "medications", data.medications, medicationName);
-      fillList("immunizations", "immunizations", data.immunizations, function (item) { return codeText(item.vaccineCode); });
+      fillList("immunizations", "immunizations", groupImmunizations(data.immunizations), immunizationLine);
+    }
+
+    // Turns the Immunization search result into one entry per vaccine.
+    // Reads vaccineCode (its text, or the first coding's display) as the name,
+    // counts the doses and keeps the latest occurrenceDateTime.
+    // Skips records marked status "not-done" or "entered-in-error", since those
+    // are not doses given. Groups are sorted most recent first; groups with no
+    // dates go last. A failed search stays failed.
+    function groupImmunizations(result) {
+      if (!result.ok) return result;
+      var groups = {};
+      var order = [];
+      result.items.forEach(function (item) {
+        if (item.status === "not-done" || item.status === "entered-in-error") return;
+        var name = codeText(item.vaccineCode) || "Unnamed vaccine";
+        if (!groups[name]) {
+          groups[name] = { name: name, doses: 0, latest: "", latestTime: -Infinity };
+          order.push(name);
+        }
+        var group = groups[name];
+        group.doses += 1;
+        var time = Date.parse(item.occurrenceDateTime || "");
+        if (!isNaN(time) && time > group.latestTime) {
+          group.latest = item.occurrenceDateTime;
+          group.latestTime = time;
+        }
+      });
+      var items = order.map(function (name) { return groups[name]; });
+      items.sort(function (a, b) { return b.latestTime - a.latestTime; });
+      return { ok: true, items: items };
+    }
+
+    // The patient sees, for example:
+    // "Influenza, seasonal, injectable, preservative free: 10 doses, most recent Mar 3, 2025"
+    // or "...: 1 dose, date not recorded" when no dose has a date.
+    function immunizationLine(group) {
+      var doses = group.doses + (group.doses === 1 ? " dose" : " doses");
+      var when = group.latest ? "most recent " + formatDate(group.latest) : "date not recorded";
+      return group.name + ": " + doses + ", " + when;
     }
 
     // Fills one list from a search result ({ ok, items }).
@@ -245,13 +302,14 @@
 
     // ---- Recent results ----
 
-    // Requests: GET Observation?patient=<signed-in patient id>&code=<the six LOINC codes>.
+    // Requests its own search, separate from the rest of the summary:
+    // GET Observation?patient=<signed-in patient id>&code=<every code in CODES>&_count=100.
     // pageLimit 0 follows every "next" page; flat returns one array of Observations.
     // The patient sees the four result rows, "None recorded in your health record."
     // when the search found nothing, or "Could not load recent results. This does
     // not mean there are none." when the request failed.
     function loadResults(client) {
-      var codeList = [CODES.height, CODES.bpPanel, CODES.systolic, CODES.diastolic, CODES.hdl, CODES.ldl]
+      var codeList = [].concat(CODES.height, CODES.bpPanel, CODES.systolic, CODES.diastolic, CODES.hdl, CODES.ldl)
         .map(function (code) { return LOINC + "|" + code; })
         .join(",");
       var query = "Observation?patient=" + encodeURIComponent(client.patient.id)
@@ -285,7 +343,7 @@
         return;
       }
       document.getElementById("results-list").hidden = false;
-      renderQuantityRow("result-height", latestWithCode(observations, CODES.height));
+      renderHeightRow("result-height", latestWithCode(observations, CODES.height));
       renderQuantityRow("result-hdl", latestWithCode(observations, CODES.hdl));
       renderQuantityRow("result-ldl", latestWithCode(observations, CODES.ldl));
       renderBloodPressure("result-bp", observations);
@@ -306,11 +364,11 @@
     }
 
     // Checks whether a CodeableConcept (Observation.code or component.code)
-    // has a LOINC coding with this code.
-    function hasLoincCode(codeableConcept, code) {
+    // has a LOINC coding with any of the given codes (a list from CODES).
+    function hasLoincCode(codeableConcept, codes) {
       var codings = codeableConcept && Array.isArray(codeableConcept.coding) ? codeableConcept.coding : [];
       return codings.some(function (coding) {
-        return coding && coding.code === code && (!coding.system || coding.system === LOINC);
+        return coding && codes.indexOf(coding.code) !== -1 && (!coding.system || coding.system === LOINC);
       });
     }
 
@@ -323,14 +381,14 @@
         || "";
     }
 
-    // Keeps Observations whose Observation.code matches and returns the most
-    // recent one by date. Undated results count as oldest.
+    // Keeps Observations whose Observation.code matches any of the given codes
+    // and returns the most recent one by date. Undated results count as oldest.
     // Returns null when there is no match, so the row shows "Not recorded".
-    function latestWithCode(observations, code) {
+    function latestWithCode(observations, codes) {
       var latest = null;
       var latestTime = -Infinity;
       observations.forEach(function (observation) {
-        if (!hasLoincCode(observation.code, code)) return;
+        if (!hasLoincCode(observation.code, codes)) return;
         var time = Date.parse(observationDate(observation));
         if (isNaN(time)) time = -Infinity;
         if (latest === null || time > latestTime) {
@@ -364,7 +422,35 @@
       renderRow(elementId, text, observation ? observationDate(observation) : "");
     }
 
-    // Blood pressure. Prefers the newest panel (85354-9) and reads systolic (8480-6)
+    // Height row. Reads valueQuantity from the newest height Observation.
+    // The patient sees "5 ft 9 in (176.4 cm)" with "Measured <date>",
+    // or "Not recorded".
+    function renderHeightRow(elementId, observation) {
+      var text = observation ? formatHeight(observation.valueQuantity) : "";
+      renderRow(elementId, text, observation ? observationDate(observation) : "");
+    }
+
+    // Reads valueQuantity.value and its unit (unit, or code when unit is blank).
+    // When the unit is "cm", converts to feet and inches (1 in = 2.54 cm),
+    // rounding to the nearest inch; 12 inches rolls over to the next foot, so
+    // it never shows "12 in". Keeps centimeters in brackets, to one decimal.
+    // Any other unit is shown as the server sent it. Returns "" with no number.
+    function formatHeight(quantity) {
+      if (!quantity || typeof quantity.value !== "number") return "";
+      var unit = quantity.unit || quantity.code || "";
+      if (unit !== "cm") return formatQuantity(quantity);
+      var totalInches = quantity.value / 2.54;
+      var feet = Math.floor(totalInches / 12);
+      var inches = Math.round(totalInches - feet * 12);
+      if (inches === 12) {
+        feet += 1;
+        inches = 0;
+      }
+      var cm = quantity.value.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      return feet + " ft " + inches + " in (" + cm + " cm)";
+    }
+
+    // Blood pressure. Prefers the newest panel (85354-9 or 55284-4) and reads systolic (8480-6)
     // and diastolic (8462-4) from its component list. If there is no panel, uses the
     // newest separate systolic and diastolic Observations instead.
     // The patient sees "120/80 mmHg" with a date, or "Not recorded".
