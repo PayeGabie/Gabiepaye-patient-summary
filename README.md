@@ -16,7 +16,7 @@ My Visit Summary is a patient-facing SMART on FHIR web app that helps a patient 
 2. **Patient Login (sandbox page).** Choose a patient from the dropdown.
    - Recommended: **Bret Abdul Hayes**. He has current and past problems, current and past medications (including some whose names come from a separate Medication record), immunizations, and blood pressure, HDL and LDL results.
    - Second example: **Abdul Koepp**. He has height, blood pressure, HDL and LDL results and repeated flu vaccines.
-   - None of the 10 patients in this dropdown has allergy records, so Allergies will say "None recorded in your health record."
+   - None of the 10 patients in this dropdown has allergy records, so Allergies will say "None recorded in your health record." To see allergies, use the patient picker below.
 3. **Authorize App Launch (sandbox page).** The sandbox shows the app and the scopes it asks for. Approve the launch.
 4. **The summary (`index.html`).** You come back to the app and see, in white cards on a sky blue page:
    - **Patient:** name, gender, birth date, age
@@ -28,6 +28,16 @@ My Visit Summary is a patient-facing SMART on FHIR web app that helps a patient 
    - **Recent results:** height, blood pressure, HDL, LDL
    - A **Print my summary** button at the top, and **Sign out**
 
+### Optional: choose any sandbox patient (for example, one with allergies)
+
+The sandbox's Patient Login dropdown only lists 10 patients. To pick from every sandbox patient, use the patient picker instead:
+
+1. Open https://payegabie.github.io/Gabiepaye-patient-summary/launch/launch.html ("Choose a patient").
+2. Click **Browse patients**. The SMART Patient Browser opens in a pop-up window. If nothing opens, allow pop-ups for this site and try again.
+3. Search by name, for example **Ziemann**, and select **Mrs. Reyna Ziemann** (born 1974-02-28). She has 10 allergy records, as well as blood pressure, HDL and LDL results.
+4. Use the patient browser's submit button. The pop-up closes and sign-in starts for that patient. The sandbox skips its Patient Login dropdown, because the patient is already chosen.
+5. Approve the launch on **Authorize App Launch**. You come back to the same summary page (`index.html`), now showing that patient's allergies.
+
 Other pages: `index.html` opened without signing in shows a "Sign in" link. `health.html` is a simple static-hosting check.
 
 ### Run it locally
@@ -38,7 +48,7 @@ No build step and no install. From the project folder:
 python3 -m http.server 8000
 ```
 
-Then open http://localhost:8000/launch.html and follow the same steps. The redirect goes to http://localhost:8000/index.html, because `redirectUri` is relative (see section 2).
+Then open http://localhost:8000/launch.html (or http://localhost:8000/launch/launch.html for the patient picker) and follow the same steps. Both return to http://localhost:8000/index.html, because `redirectUri` is relative (see section 2).
 
 ## 2. SMART workflow and settings
 
@@ -49,7 +59,7 @@ Then open http://localhost:8000/launch.html and follow the same steps. The redir
 | Issuer (`iss`) | The sandbox FHIR base URL (see below) | `launch.html`, `sandboxIss` |
 | Client ID | `my_web_app` (public client) | `launch.html`, `FHIR.oauth2.authorize()` |
 | Scopes | See the table below | `launch.html`, `FHIR.oauth2.authorize()` |
-| Redirect URI | `index.html` | `launch.html`, `FHIR.oauth2.authorize()` |
+| Redirect URI | `index.html` (`launch.html`); `../index.html` (`launch/launch.html`, which sits one folder down). Both point to the same app page. | `FHIR.oauth2.authorize()` in each file |
 | Start sign-in | `FHIR.oauth2.authorize()` | `launch.html` |
 | Finish sign-in | `FHIR.oauth2.ready()` | `index.html`, top of the main `<script>` |
 
@@ -100,7 +110,7 @@ Every request is a GET for the signed-in patient (`client.patient.id`). Code is 
 | --- | --- | --- | --- |
 | Patient | `GET Patient/{id}` via `client.patient.read()` in `loadSummary()` | `name` (official first, then first), `gender`, `birthDate` | Patient card: name · gender · birth date · age. The name is also used in the print heading. |
 | Condition | `GET Condition?patient={id}&_count=20`, every page, in `search()` | `code`, `clinicalStatus`, `verificationStatus`, `onsetDateTime` / `onsetPeriod.start` | Problems card, in `showProblems()`: each problem once with its most recent onset date. **Current problems** (active, recurrence, relapse) and a collapsed **Past problems** (resolved, inactive, remission). Disorders are listed first, then "Other findings and situations". |
-| AllergyIntolerance | `GET AllergyIntolerance?patient={id}&_count=20` (first page) | `code` | Allergies card: one line per allergy. |
+| AllergyIntolerance | `GET AllergyIntolerance?patient={id}&_count=20`, every page | `code`, `verificationStatus` | Allergies card: one line per allergy. Records entered in error are left out (`withoutAllergiesInError()`). |
 | MedicationRequest | `GET MedicationRequest?patient={id}&_count=20&_include=MedicationRequest:medication`, every page, in `searchMedicationRequests()` | `status`, `medicationCodeableConcept`, `medicationReference` (`display`, `reference`), `contained`, `authoredOn` | Medications card, in `showMedications()`: each medicine once with its last prescribed date and number of prescriptions. **Current medications** (status active) and a collapsed **Past medications** (all other statuses). |
 | Medication | Returned by the `_include` above (not a separate request) | `code` | The real medicine name, when a prescription only points to a Medication record. |
 | Immunization | `GET Immunization?patient={id}&_count=20`, every page | `vaccineCode`, `status`, `occurrenceDateTime` | Immunizations card: one line per vaccine with the number of doses and the most recent date, most recent first. |
@@ -161,7 +171,7 @@ All six commits are on the `project-1` branch.
 
 - **Missing vs. failed data.** A search that worked but found nothing shows **"None recorded in your health record."** A search that failed shows **"Could not load [section]. This does not mean there are none."** The app never says "no known allergies" or "none" when data was not available. Within Recent results, a row with no value shows **"Not recorded"**. A missing date shows **"date not recorded"**.
 - **No hardcoded patient id.** Every request uses `client.patient.id` from the sandbox's token response for whoever signed in.
-- **Records entered in error are left out**: Conditions whose `verificationStatus` is `entered-in-error`, MedicationRequests with status `entered-in-error`, and Immunizations with status `entered-in-error` or `not-done` (not doses given). Nothing else is hidden. A problem with no `clinicalStatus` stays under Current problems, marked "(status not recorded)".
+- **Records entered in error are left out**: AllergyIntolerances and Conditions whose `verificationStatus` is `entered-in-error`, MedicationRequests with status `entered-in-error`, and Immunizations with status `entered-in-error` or `not-done` (not doses given). Nothing else is hidden. A problem with no `clinicalStatus` stays under Current problems, marked "(status not recorded)".
 - **The next appointment is entered by the patient.** It is labeled "Entered by you. Not from your health record." It is stored only in this browser's `localStorage`, under a key that includes the patient id. It is never sent to the FHIR server or anywhere else. If the browser blocks storage, the appointment still shows for this visit and the app says it could not be saved. The calendar (.ics) file is created in the browser and downloaded directly.
 - **Reads only.** Every scope is `.read`, and every FHIR request is a GET.
 - **Synthetic data only.** The app connects only to the SMART Health IT sandbox, whose patients are synthetic test data. The printout says "Sandbox test data. Not for medical use."
@@ -171,16 +181,11 @@ All six commits are on the `project-1` branch.
 
 | Requirement | Where it is met |
 | --- | --- |
-| SMART on FHIR app launch (patient standalone) | `launch.html`: `launchOptions`, `sandboxIss`, `FHIR.oauth2.authorize()` |
-| OAuth 2.0 sign-in completed with the SMART JavaScript client (fhirclient 3.0.1) | `index.html`: `FHIR.oauth2.ready()` |
-| Scopes requested and explained | `launch.html` scope string, section 2 of this README |
-| Reads FHIR data for the signed-in patient | `index.html`: `loadSummary()`, `search()`, `searchMedicationRequests()`, `loadResults()` |
-| Patient-facing display of meaningful health information | `index.html`: Patient, Problems, Allergies, Medications, Immunizations and Recent results cards |
-| Honest handling of missing and failed data | `index.html`: `search()`, `fillList()`, `showProblems()`, `showMedications()`, `showResultsError()`. See section 6. |
-| Accessible, mobile-friendly design | `index.html` CSS: WCAG AA colors, 44px buttons, phone layout |
-| Static hosting with no build step or backend (GitHub Pages) | Plain HTML files, `.nojekyll` |
-| Synthetic data only, no secrets in the repository | Section 6 |
-| Documentation that lets a reviewer launch the app | This README, section 1 |
+| **Launch and connect successfully** | Patient standalone launch against the SMART Health IT R4 sandbox with fhirclient 3.0.1. `launch.html` (and the patient picker `launch/launch.html`) builds `sandboxIss` and calls `FHIR.oauth2.authorize()` with public client `my_web_app`, read-only scopes and the redirect URI. `index.html` completes sign-in with `FHIR.oauth2.ready()`. See sections 1, 2 and 4. |
+| **Retrieve relevant FHIR data** | `index.html` reads Patient, Condition, AllergyIntolerance, MedicationRequest (with the included Medication), Immunization and Observation (8 LOINC codes) for `client.patient.id`, following every page: `loadSummary()`, `search()`, `searchMedicationRequests()`, `loadResults()`. See section 3. |
+| **Do something with that data** | Removes duplicate problems and medicines and splits them into current and past (`showProblems()`, `showMedications()`). Groups immunizations by vaccine (`groupImmunizations()`). Picks the latest height, blood pressure (from panel components), HDL and LDL, and shows height in feet and inches (`showResults()`, `renderBloodPressure()`, `formatHeight()`). Adds a patient-entered next appointment with a countdown and calendar file, and a printable summary. |
+| **Include a change to the starter app** | Six commits on `project-1`, listed in section 5: removed the SMART Health Link, added Recent results, honest missing-data messages, the card design, appointment and print, current and past grouping, and `patient/Medication.read` with `_include`. |
+| **Present information accurately** | "None recorded in your health record." vs. "Could not load … This does not mean there are none." (`search()`, `fillList()`, `showResultsError()`). "Not recorded" and "date not recorded" for missing values. Entered-in-error records are left out. The appointment is labeled "Entered by you. Not from your health record." Synthetic data only, with a "Not for medical use" notice. WCAG AA contrast. See section 6. |
 | Sharing (IPS / SMART Health Link / QR code) | **Not applicable: removed in this version** (commit `ee71fdd`) |
 
 ## 8. Known limitations and what I learned
@@ -188,17 +193,12 @@ All six commits are on the `project-1` branch.
 ### Known limitations
 
 - **Live site:** it shows these features only after `project-1` is merged into `main` (see section 1).
-- **Allergies in the dropdown patients:** none of the 10 patients in the sandbox's Patient Login dropdown has allergy records, so the Allergies card will say "None recorded in your health record." for all of them.
-- **Allergies search:**
-  - It reads only the first 20 allergy records.
-  - Unlike the other sections, it does not filter out records entered in error.
 - **Recent results:** covers four measures only. A result recorded under a LOINC code the app doesn't list will show as "Not recorded".
 - **Height:** converted to feet and inches only when the server sends centimeters. Other units are shown as sent.
 - **Next appointment:**
   - It is saved only in the browser where it was entered. It does not follow the patient to another device.
   - Signing out does not delete it.
   - The calendar file uses the device's local time.
-- **Patient picker (`launch/launch.html`):** this alternate sign-in page sets `redirectUri: "index.html"`, which resolves to `launch/index.html`, a page that does not exist. Use `launch.html`.
 - **Printing:** page breaks depend on the browser.
 - **Sandbox only:** the app is not connected to any real EHR.
 

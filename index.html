@@ -341,9 +341,8 @@
 
     // Requests: the signed-in Patient, then one search each for Condition,
     // AllergyIntolerance, MedicationRequest and Immunization for that patient.
-    // Conditions, medication requests and immunizations follow every page, so
-    // grouping, counts and "most recent" dates use the whole record, not just
-    // the first 20.
+    // Every search follows all pages, so lists, grouping, counts and
+    // "most recent" dates use the whole record, not just the first 20.
     // Observations are not searched here: Recent results has its own search.
     // Each search result says whether it worked (ok) and what it found (items),
     // so the page can tell "none recorded" apart from "could not load".
@@ -353,7 +352,7 @@
       return Promise.all([
         client.patient.read(),
         search(client, "Condition", id, true),
-        search(client, "AllergyIntolerance", id),
+        search(client, "AllergyIntolerance", id, true),
         searchMedicationRequests(client, id),
         search(client, "Immunization", id, true)
       ]).then(function (rows) {
@@ -440,9 +439,23 @@
       // The print heading uses the same name the Patient card shows.
       document.getElementById("print-name").textContent = "Health summary: " + formatName(patient);
       showProblems(data.problems);
-      fillList("allergies", "allergies", data.allergies, function (item) { return codeText(item.code); });
+      fillList("allergies", "allergies", withoutAllergiesInError(data.allergies), function (item) { return codeText(item.code); });
       showMedications(data.medications);
       fillList("immunizations", "immunizations", groupImmunizations(data.immunizations), immunizationLine);
+    }
+
+    // Allergies card. Leaves out AllergyIntolerance records whose
+    // verificationStatus is "entered-in-error" (recorded by mistake).
+    // A failed search stays failed, so the patient still sees "Could not load
+    // allergies…"; if nothing is left, they see "None recorded in your health record."
+    function withoutAllergiesInError(result) {
+      if (!result.ok) return result;
+      return {
+        ok: true,
+        items: result.items.filter(function (item) {
+          return codingCode(item.verificationStatus) !== "entered-in-error";
+        })
+      };
     }
 
     // Turns the Immunization search result into one entry per vaccine.
