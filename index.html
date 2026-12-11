@@ -354,7 +354,7 @@
         client.patient.read(),
         search(client, "Condition", id, true),
         search(client, "AllergyIntolerance", id),
-        search(client, "MedicationRequest", id, true),
+        searchMedicationRequests(client, id),
         search(client, "Immunization", id, true)
       ]).then(function (rows) {
         return {
@@ -367,17 +367,33 @@
       });
     }
 
-    // Requests: GET <type>?patient=<signed-in patient id>&_count=20.
+    // Requests: GET MedicationRequest?patient=<id>&_include=MedicationRequest:medication,
+    // following every page. _include asks the server to send, in the same
+    // response, the Medication records that prescriptions point to (needs the
+    // patient/Medication.read scope), so their real names can be shown.
+    // If the server refuses _include, it tries once more without it, so the
+    // list still loads and unnamed items fall back to "Name not available in
+    // your record". Returns { ok, items, included } like search().
+    function searchMedicationRequests(client, patientId) {
+      return search(client, "MedicationRequest", patientId, true, "&_include=MedicationRequest:medication")
+        .then(function (result) {
+          return result.ok ? result : search(client, "MedicationRequest", patientId, true);
+        });
+    }
+
+    // Requests: GET <type>?patient=<signed-in patient id>&_count=20 (+ extraParams).
     // With allPages, it follows every "next" link (pageLimit 0) instead of
     // stopping at the first 20.
-    // Reads Bundle.entry[].resource and keeps only resources of the requested
-    // type (a server can also include an OperationOutcome).
-    // Returns { ok: true, items: [...] } when the search worked, even if it found
-    // nothing, and { ok: false, items: [] } when the request failed or the
-    // server did not send back a search Bundle. It never turns a failure into
-    // an empty list.
-    function search(client, type, patientId, allPages) {
-      var url = type + "?patient=" + encodeURIComponent(patientId) + "&_count=20";
+    // Reads Bundle.entry[].resource and keeps resources of the requested type
+    // as items (a server can also include an OperationOutcome). Any other
+    // resources the server sent because of _include are kept in "included",
+    // keyed "Type/id", for looking up references.
+    // Returns { ok: true, items: [...], included: {...} } when the search worked,
+    // even if it found nothing, and { ok: false, items: [], included: {} } when
+    // the request failed or the server did not send back a search Bundle. It
+    // never turns a failure into an empty list.
+    function search(client, type, patientId, allPages, extraParams) {
+      var url = type + "?patient=" + encodeURIComponent(patientId) + "&_count=20" + (extraParams || "");
       return client.request(url, allPages ? { pageLimit: 0 } : {})
         .then(function (response) {
           // With pageLimit 0 the client returns one Bundle per page.
@@ -386,18 +402,25 @@
             return bundle && bundle.resourceType === "Bundle";
           });
           if (!bundles.length || !allBundles) {
-            return { ok: false, items: [] };
+            return { ok: false, items: [], included: {} };
           }
           var items = [];
+          var included = {};
           bundles.forEach(function (bundle) {
             (bundle.entry || []).forEach(function (entry) {
               var resource = entry && entry.resource;
-              if (resource && resource.resourceType === type) items.push(resource);
+              if (!resource) return;
+              var isMatch = !entry.search || entry.search.mode !== "include";
+              if (resource.resourceType === type && isMatch) {
+                items.push(resource);
+              } else if (resource.resourceType !== "OperationOutcome" && resource.id) {
+                included[resource.resourceType + "/" + resource.id] = resource;
+              }
             });
           });
-          return { ok: true, items: items };
+          return { ok: true, items: items, included: included };
         })
-        .catch(function () { return { ok: false, items: [] }; });
+        .catch(function () { return { ok: false, items: [], included: {} }; });
     }
 
     // Shows the patient line and the four list sections.
@@ -502,16 +525,35 @@
 
     var NAME_MISSING = "Name not available in your record";
 
-    // Reads the medicine name from MedicationRequest.medicationCodeableConcept
-    // (text or first coding display), or medicationReference.display.
-    // Returns "" when neither is there. Some records only point to a separate
-    // Medication resource (medicationReference.reference); reading that would
-    // need a Medication read scope the app does not ask for, so the name is
-    // then shown as "Name not available in your record".
-    function medicationName(resource) {
-      return codeText(resource.medicationCodeableConcept)
-        || (resource.medicationReference && resource.medicationReference.display)
-        || "";
+    // Reads the medicine name, trying in order:
+    // 1. MedicationRequest.medicationCodeableConcept (text or first coding display),
+    // 2. medicationReference.display,
+    // 3. the Medication record that medicationReference.reference points to,
+    //    either contained in the prescription ("#id") or sent by the server
+    //    through _include ("Medication/id"); its Medication.code is the name.
+    // Returns "" when none of these has a name, so the page shows
+    // "Name not available in your record".
+    function medicationName(resource, included) {
+      var direct = codeText(resource.medicationCodeableConcept)
+        || (resource.medicationReference && resource.medicationReference.display);
+      if (direct) return direct;
+      var medication = referencedMedication(resource, included || {});
+      return medication ? codeText(medication.code) : "";
+    }
+
+    // Finds the Medication a prescription points to. "#id" looks in the
+    // prescription's contained resources; "Medication/id" (or a full URL ending
+    // in it) looks in the records the server included. Returns null if not found.
+    function referencedMedication(resource, included) {
+      var ref = resource.medicationReference && resource.medicationReference.reference;
+      if (!ref) return null;
+      if (ref.charAt(0) === "#") {
+        return (resource.contained || []).filter(function (item) {
+          return item && item.resourceType === "Medication" && item.id === ref.slice(1);
+        })[0] || null;
+      }
+      var match = /(Medication\/[^\/?#]+)(?:\/_history\/[^\/]+)?$/.exec(ref);
+      return match ? included[match[1]] || null : null;
     }
 
     // Collapses repeated records into one entry per name.
@@ -628,7 +670,8 @@
     }
 
     // Medications card. Reads MedicationRequest.status, the medicine name (see
-    // medicationName) and authoredOn. Skips "entered-in-error" records.
+    // medicationName, which also uses the included Medication records) and
+    // authoredOn. Skips "entered-in-error" records.
     // Status "active" goes under "Current medications"; stopped, completed and
     // every other status go under "Past medications" (collapsed). The patient
     // sees each medicine once with its most recent prescribed date and how many
@@ -646,15 +689,16 @@
         addMessage(container, EMPTY_TEXT, "muted");
         return;
       }
+      var included = result.included || {};
       function group(list) {
         return groupByName(list,
           function (item) {
-            var name = medicationName(item);
+            var name = medicationName(item, included);
             if (name) return "name|" + name;
             var ref = item.medicationReference && item.medicationReference.reference;
             return ref ? "ref|" + ref : "id|" + (item.id || Math.random());
           },
-          function (item) { return medicationName(item) || NAME_MISSING; },
+          function (item) { return medicationName(item, included) || NAME_MISSING; },
           function (item) { return item.authoredOn; });
       }
       function line(g) {
