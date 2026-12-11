@@ -111,6 +111,23 @@
       background: var(--card);
     }
 
+    /* Current / Past groups inside Problems and Medications. */
+    .group-heading { font-size: 1.05rem; margin: 1rem 0 0.4rem; }
+    .group-heading:first-child { margin-top: 0; }
+    .subheading { font-size: 0.95rem; font-weight: 600; color: var(--muted); margin: 0.9rem 0 0.3rem; }
+    .past { margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 0.5rem; }
+    .past > summary {
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 1.05rem;
+      min-height: 44px;
+      display: list-item;
+      padding: 0.6rem 0;
+      color: var(--accent);
+    }
+    .past > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .past > summary .hint { font-weight: 400; font-size: 0.9375rem; color: var(--muted); }
+
     /* Shown only when printing. */
     .print-only { display: none; }
 
@@ -121,8 +138,10 @@
     }
 
     /* Print view: white page, no buttons, forms or sign-out link,
-       cards kept whole where possible, a heading with the patient's name
-       and today's date, and a sandbox notice at the end. */
+       long cards may continue onto the next page but headings stay with
+       their first lines, short cards are kept whole, collapsed sections are
+       printed open, a heading with the patient's name and today's date, and
+       a sandbox notice at the end. */
     @media print {
       body { background: #ffffff; font-size: 11pt; }
       main { max-width: none; padding: 0; }
@@ -131,9 +150,19 @@
       .card {
         box-shadow: none;
         border: 1px solid #999999;
-        break-inside: avoid;
-        page-break-inside: avoid;
       }
+      /* Short cards (Patient, Next appointment) stay on one page. */
+      .keep-together { break-inside: avoid; page-break-inside: avoid; }
+      /* Never end a page right after a heading. */
+      h2, h3, .subheading, .past > summary { break-after: avoid; page-break-after: avoid; }
+      /* Don't split a single line or result row across pages. */
+      li, .fields > div { break-inside: avoid; page-break-inside: avoid; }
+      p, li { orphans: 3; widows: 3; }
+      /* Show collapsed content (browsers that support ::details-content);
+         the beforeprint script also opens every collapsed section. */
+      details::details-content { content-visibility: visible; display: block; }
+      .past > summary { color: inherit; list-style: none; }
+      .past > summary .hint { display: none; }
       .self-entered { background: none; border-left-color: #666666; }
       .print-title { font-size: 18pt; font-weight: 700; margin: 0 0 0.25rem; }
       .print-footer { margin-top: 1rem; font-size: 10pt; }
@@ -165,12 +194,12 @@
         <a href="./" id="sign-out">Sign out</a>
       </div>
 
-      <section class="card" aria-labelledby="patient-heading">
+      <section class="card keep-together" aria-labelledby="patient-heading">
         <h2 id="patient-heading">Patient</h2>
         <p id="identity"></p>
       </section>
 
-      <section class="card" id="appointment" aria-labelledby="appointment-heading">
+      <section class="card keep-together" id="appointment" aria-labelledby="appointment-heading">
         <h2 id="appointment-heading">Next appointment</h2>
         <p class="self-entered">Entered by you. Not from your health record.</p>
 
@@ -226,7 +255,7 @@
 
       <section class="card" aria-labelledby="problems-heading">
         <h2 id="problems-heading">Problems</h2>
-        <ul id="problems"></ul>
+        <div id="problems"></div>
       </section>
 
       <section class="card" aria-labelledby="allergies-heading">
@@ -236,7 +265,7 @@
 
       <section class="card" aria-labelledby="medications-heading">
         <h2 id="medications-heading">Medications</h2>
-        <ul id="medications"></ul>
+        <div id="medications"></div>
       </section>
 
       <section class="card" aria-labelledby="immunizations-heading">
@@ -312,7 +341,9 @@
 
     // Requests: the signed-in Patient, then one search each for Condition,
     // AllergyIntolerance, MedicationRequest and Immunization for that patient.
-    // Immunizations follow every page, so the dose counts are complete.
+    // Conditions, medication requests and immunizations follow every page, so
+    // grouping, counts and "most recent" dates use the whole record, not just
+    // the first 20.
     // Observations are not searched here: Recent results has its own search.
     // Each search result says whether it worked (ok) and what it found (items),
     // so the page can tell "none recorded" apart from "could not load".
@@ -321,9 +352,9 @@
       var id = client.patient.id;
       return Promise.all([
         client.patient.read(),
-        search(client, "Condition", id),
+        search(client, "Condition", id, true),
         search(client, "AllergyIntolerance", id),
-        search(client, "MedicationRequest", id),
+        search(client, "MedicationRequest", id, true),
         search(client, "Immunization", id, true)
       ]).then(function (rows) {
         return {
@@ -385,9 +416,9 @@
       ].join(" · ");
       // The print heading uses the same name the Patient card shows.
       document.getElementById("print-name").textContent = "Health summary: " + formatName(patient);
-      fillList("problems", "problems", data.problems, function (item) { return codeText(item.code); });
+      showProblems(data.problems);
       fillList("allergies", "allergies", data.allergies, function (item) { return codeText(item.code); });
-      fillList("medications", "medications", data.medications, medicationName);
+      showMedications(data.medications);
       fillList("immunizations", "immunizations", groupImmunizations(data.immunizations), immunizationLine);
     }
 
@@ -467,10 +498,230 @@
       return (coding && (coding.display || coding.code)) || "";
     }
 
+    // ---- Problems and Medications: grouped, split into Current and Past ----
+
+    var NAME_MISSING = "Name not available in your record";
+
+    // Reads the medicine name from MedicationRequest.medicationCodeableConcept
+    // (text or first coding display), or medicationReference.display.
+    // Returns "" when neither is there. Some records only point to a separate
+    // Medication resource (medicationReference.reference); reading that would
+    // need a Medication read scope the app does not ask for, so the name is
+    // then shown as "Name not available in your record".
     function medicationName(resource) {
       return codeText(resource.medicationCodeableConcept)
         || (resource.medicationReference && resource.medicationReference.display)
-        || "Medication";
+        || "";
+    }
+
+    // Collapses repeated records into one entry per name.
+    // keyOf(item) says which records belong together, nameOf(item) is the text
+    // shown, dateOf(item) is the FHIR date to compare. Each group keeps how many
+    // records it has and the most recent date. Groups are returned most recent
+    // first; groups with no dates go last.
+    function groupByName(items, keyOf, nameOf, dateOf) {
+      var groups = {};
+      var order = [];
+      items.forEach(function (item) {
+        var key = keyOf(item);
+        if (!groups[key]) {
+          groups[key] = { name: nameOf(item), count: 0, latest: "", latestTime: -Infinity, source: item };
+          order.push(key);
+        }
+        var group = groups[key];
+        group.count += 1;
+        var date = dateOf(item) || "";
+        var time = Date.parse(date);
+        if (!isNaN(time) && time > group.latestTime) {
+          group.latest = date;
+          group.latestTime = time;
+        }
+      });
+      return order.map(function (key) { return groups[key]; })
+        .sort(function (a, b) { return b.latestTime - a.latestTime; });
+    }
+
+    // Builds one line of text for a group, for example
+    // "Gingivitis (disorder): most recent onset Mar 3, 2015 (recorded 3 times)" or
+    // "lisinopril 10 MG Oral Tablet: last prescribed Nov 19, 2024 (9 prescriptions)".
+    // labels: { one, many, count(n) } — the date wording for a single record,
+    // the wording for repeated records, and the text for how many there were.
+    // A group with no dates says "date not recorded".
+    function groupLine(group, labels) {
+      var repeated = group.count > 1;
+      var when = group.latest
+        ? (repeated ? labels.many : labels.one) + " " + formatDate(group.latest)
+        : "date not recorded";
+      return group.name + ": " + when + (repeated ? " (" + labels.count(group.count) + ")" : "");
+    }
+
+    // Problems card. Reads Condition.code (text or first coding display),
+    // Condition.clinicalStatus and Condition.onsetDateTime (or onsetPeriod.start).
+    // Skips records whose verificationStatus is "entered-in-error" (recorded by
+    // mistake). Active, recurrence and relapse go under "Current problems";
+    // resolved, inactive and remission under "Past problems" (collapsed). A record
+    // with no clinicalStatus stays under Current, marked "status not recorded",
+    // so nothing is hidden. The patient sees each problem once with its most
+    // recent onset date, disorders first, then "Other findings and situations".
+    function showProblems(result) {
+      var container = document.getElementById("problems");
+      container.textContent = "";
+      if (!result.ok) {
+        addMessage(container, failedText("problems"), "error");
+        return;
+      }
+      var items = result.items.filter(function (item) {
+        return codingCode(item.verificationStatus) !== "entered-in-error";
+      });
+      if (!items.length) {
+        addMessage(container, EMPTY_TEXT, "muted");
+        return;
+      }
+      var current = [];
+      var past = [];
+      items.forEach(function (item) {
+        var status = codingCode(item.clinicalStatus);
+        if (status === "resolved" || status === "inactive" || status === "remission") past.push(item);
+        else current.push(item);
+      });
+
+      // One group per name; a record with no status gets its own group and label.
+      function group(list) {
+        return groupByName(list,
+          function (item) { return problemName(item) + (codingCode(item.clinicalStatus) ? "" : "|no-status"); },
+          function (item) { return problemName(item) + (codingCode(item.clinicalStatus) ? "" : " (status not recorded)"); },
+          function (item) { return item.onsetDateTime || (item.onsetPeriod && item.onsetPeriod.start); });
+      }
+      function line(g) {
+        return groupLine(g, { one: "onset", many: "most recent onset", count: function (n) { return "recorded " + n + " times"; } });
+      }
+
+      addGroupHeading(container, "Current problems");
+      addProblemLists(container, group(current), line);
+      var details = addPastSection(container, "Past problems", past.length ? group(past).length : 0);
+      addProblemLists(details, group(past), line);
+    }
+
+    // Name shown for a problem: Condition.code text or first coding display.
+    function problemName(item) {
+      return codeText(item.code) || NAME_MISSING;
+    }
+
+    // Puts groups whose SNOMED text ends in "(disorder)" first, then the rest
+    // under the small subheading "Other findings and situations".
+    // An empty list shows "None recorded in your health record."
+    function addProblemLists(parent, groups, line) {
+      if (!groups.length) {
+        addMessage(parent, EMPTY_TEXT, "muted");
+        return;
+      }
+      var disorders = groups.filter(function (g) { return /\(disorder\)\s*$/i.test(g.name.replace(/ \(status not recorded\)$/, "")); });
+      var others = groups.filter(function (g) { return disorders.indexOf(g) === -1; });
+      if (disorders.length) addList(parent, disorders, line);
+      if (others.length) {
+        var sub = document.createElement("p");
+        sub.className = "subheading";
+        sub.textContent = "Other findings and situations";
+        parent.appendChild(sub);
+        addList(parent, others, line);
+      }
+    }
+
+    // Medications card. Reads MedicationRequest.status, the medicine name (see
+    // medicationName) and authoredOn. Skips "entered-in-error" records.
+    // Status "active" goes under "Current medications"; stopped, completed and
+    // every other status go under "Past medications" (collapsed). The patient
+    // sees each medicine once with its most recent prescribed date and how many
+    // prescriptions there were. Records with no name are grouped by the
+    // Medication they point to, so different unnamed medicines are never merged.
+    function showMedications(result) {
+      var container = document.getElementById("medications");
+      container.textContent = "";
+      if (!result.ok) {
+        addMessage(container, failedText("medications"), "error");
+        return;
+      }
+      var items = result.items.filter(function (item) { return item.status !== "entered-in-error"; });
+      if (!items.length) {
+        addMessage(container, EMPTY_TEXT, "muted");
+        return;
+      }
+      function group(list) {
+        return groupByName(list,
+          function (item) {
+            var name = medicationName(item);
+            if (name) return "name|" + name;
+            var ref = item.medicationReference && item.medicationReference.reference;
+            return ref ? "ref|" + ref : "id|" + (item.id || Math.random());
+          },
+          function (item) { return medicationName(item) || NAME_MISSING; },
+          function (item) { return item.authoredOn; });
+      }
+      function line(g) {
+        return groupLine(g, { one: "prescribed", many: "last prescribed", count: function (n) { return n + " prescriptions"; } });
+      }
+
+      var current = group(items.filter(function (item) { return item.status === "active"; }));
+      var past = group(items.filter(function (item) { return item.status !== "active"; }));
+
+      addGroupHeading(container, "Current medications");
+      if (current.length) addList(container, current, line);
+      else addMessage(container, EMPTY_TEXT, "muted");
+
+      var details = addPastSection(container, "Past medications", past.length);
+      if (past.length) addList(details, past, line);
+      else addMessage(details, EMPTY_TEXT, "muted");
+    }
+
+    // Adds a "Current …" heading inside a card.
+    function addGroupHeading(parent, text) {
+      var heading = document.createElement("h3");
+      heading.className = "group-heading";
+      heading.textContent = text;
+      parent.appendChild(heading);
+    }
+
+    // Adds a collapsed "Past …" section (a <details> element, closed by
+    // default). The patient sees "Past problems (5) – show" and clicks or
+    // presses Enter to expand it. Returns the element to put the list in.
+    function addPastSection(parent, title, count) {
+      var details = document.createElement("details");
+      details.className = "past";
+      var summary = document.createElement("summary");
+      summary.textContent = title + " (" + count + ") ";
+      var hint = document.createElement("span");
+      hint.className = "hint";
+      hint.textContent = "– show or hide";
+      summary.appendChild(hint);
+      details.appendChild(summary);
+      parent.appendChild(details);
+      return details;
+    }
+
+    // Adds a bulleted list with one line per group.
+    function addList(parent, groups, line) {
+      var list = document.createElement("ul");
+      groups.forEach(function (g) {
+        var li = document.createElement("li");
+        li.textContent = line(g);
+        list.appendChild(li);
+      });
+      parent.appendChild(list);
+    }
+
+    // Adds a one-line message (empty or failed) as a paragraph.
+    function addMessage(parent, text, className) {
+      var p = document.createElement("p");
+      p.className = className;
+      p.textContent = text;
+      parent.appendChild(p);
+    }
+
+    // Reads the first coding's code from a CodeableConcept, such as
+    // Condition.clinicalStatus -> "active". Returns "" when missing.
+    function codingCode(codeable) {
+      var coding = codeable && Array.isArray(codeable.coding) ? codeable.coding[0] : null;
+      return (coding && coding.code) || "";
     }
 
     function formatName(patient) {
@@ -509,8 +760,19 @@
       setPrintDate();
       window.print();
     });
-    // Also covers printing from the browser menu (Ctrl+P / Cmd+P).
-    window.addEventListener("beforeprint", setPrintDate);
+    // Before printing (button or browser menu, Ctrl+P / Cmd+P): fill in the
+    // date and open every collapsed "Past …" section so nothing is hidden on
+    // paper. After printing, close the ones that were closed before.
+    var closedForPrint = [];
+    window.addEventListener("beforeprint", function () {
+      setPrintDate();
+      closedForPrint = Array.prototype.filter.call(document.querySelectorAll("details"), function (d) { return !d.open; });
+      closedForPrint.forEach(function (d) { d.open = true; });
+    });
+    window.addEventListener("afterprint", function () {
+      closedForPrint.forEach(function (d) { d.open = false; });
+      closedForPrint = [];
+    });
 
     // Writes today's date, such as "Dec 10, 2026", into "Printed on …".
     function setPrintDate() {
