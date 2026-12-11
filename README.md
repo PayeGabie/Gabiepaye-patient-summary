@@ -16,7 +16,7 @@ My Visit Summary is a patient-facing SMART on FHIR web app that helps a patient 
 2. **Patient Login (sandbox page).** Choose a patient from the dropdown.
    - Recommended: **Bret Abdul Hayes**. He has current and past problems, current and past medications (including some whose names come from a separate Medication record), immunizations, and blood pressure, HDL and LDL results.
    - Second example: **Abdul Koepp**. He has height, blood pressure, HDL and LDL results and repeated flu vaccines.
-   - None of the 10 patients in this dropdown has allergy records, so Allergies will say "None recorded in your health record." To see allergies, use the patient picker below.
+   - None of the 10 patients in this dropdown has allergy records, so Allergies will say "None recorded in your health record." To see allergies, use the patient picker below with the recommended patient **Mrs. Reyna Ziemann** (10 allergy records).
 3. **Authorize App Launch (sandbox page).** The sandbox shows the app and the scopes it asks for. Approve the launch.
 4. **The summary (`index.html`).** You come back to the app and see, in white cards on a sky blue page:
    - **Patient:** name, gender, birth date, age
@@ -28,13 +28,13 @@ My Visit Summary is a patient-facing SMART on FHIR web app that helps a patient 
    - **Recent results:** height, blood pressure, HDL, LDL
    - A **Print my summary** button at the top, and **Sign out**
 
-### Optional: choose any sandbox patient (for example, one with allergies)
+### Optional: choose any sandbox patient (recommended for allergies: Mrs. Reyna Ziemann)
 
-The sandbox's Patient Login dropdown only lists 10 patients. To pick from every sandbox patient, use the patient picker instead:
+The sandbox's Patient Login dropdown only lists 10 patients. To pick from every sandbox patient, use the patient picker instead. **Recommended patient to see allergies: Mrs. Reyna Ziemann**, who has 10 allergy records.
 
 1. Open https://payegabie.github.io/Gabiepaye-patient-summary/launch/launch.html ("Choose a patient").
 2. Click **Browse patients**. The SMART Patient Browser opens in a pop-up window. If nothing opens, allow pop-ups for this site and try again.
-3. Search by name, for example **Ziemann**, and select **Mrs. Reyna Ziemann** (born 1974-02-28). She has 10 allergy records, as well as blood pressure, HDL and LDL results.
+3. Search the name **Ziemann** and select **Mrs. Reyna Ziemann** (born 1974-02-28). She has 10 allergy records, as well as blood pressure, HDL and LDL results.
 4. Use the patient browser's submit button. The pop-up closes and sign-in starts for that patient. The sandbox skips its Patient Login dropdown, because the patient is already chosen.
 5. Approve the launch on **Authorize App Launch**. You come back to the same summary page (`index.html`), now showing that patient's allergies.
 
@@ -156,7 +156,7 @@ sequenceDiagram
 
 ## 5. My changes to the starter app
 
-All six commits are on the `project-1` branch.
+Eight commits on `project-1`, plus README updates.
 
 | Commit | What changed | Why | Effect on the app |
 | --- | --- | --- | --- |
@@ -166,6 +166,8 @@ All six commits are on the `project-1` branch.
 | `84be955` Use a stronger sky blue background | Background changed to `#87CEEB`. The Sign out link was darkened to `#083358` to keep WCAG AA contrast. | A clearer design while keeping text readable. | Stronger blue page. All text on it passes AA (heading 9.5:1, link 7.4:1). |
 | `ebba956` Group medications and problems into current and past, improve print page breaks | Medications and problems read from every page, de-duplicated, split into current and past (past collapsed). Disorders listed before other findings. Long cards can continue onto the next page when printed, and collapsed sections print open. | Lists were long and repetitive and mixed current with past items. | Each item shows once with its most recent date. Current items come first. Print shows everything. |
 | `03a5c09` Add patient/Medication.read scope so every medication shows its name | Added `patient/Medication.read` to the scopes in `launch.html` and `launch/launch.html`. The medication search uses `_include=MedicationRequest:medication`, and falls back to a plain search if the server refuses it. | 8 of Bret Abdul Hayes's prescriptions only pointed to a Medication record, so they showed no name. | Those medicines now show their real names. "Name not available in your record" remains only as a fallback. |
+| `a65f013` Write README for HL7 reviewers | Replaced the starter README with this one: launch steps, SMART settings, FHIR resources, sign-in sequence diagram, changes, data handling and checklist. | A reviewer must be able to launch and assess the app using only the README. | No change to how the app runs. Documentation only. |
+| `3c365aa` Read all allergy pages, fix patient picker redirect, use HL7 checklist wording | The AllergyIntolerance search reads every page and leaves out records whose `verificationStatus` is entered-in-error (`withoutAllergiesInError()`). The patient picker `launch/launch.html` now uses `redirectUri: "../index.html"`. The README checklist uses HL7's five app requirements. | Allergies were the only section limited to the first 20 records and not filtering entered-in-error. The picker returned to `launch/index.html`, which does not exist. The checklist should match HL7's wording. | Allergies are complete and accurate. The patient picker returns to the main summary page, so reviewers can choose patients with allergies, such as Reyna Ziemann. |
 
 ## 6. Accurate and responsible data handling
 
@@ -184,7 +186,7 @@ All six commits are on the `project-1` branch.
 | **Launch and connect successfully** | Patient standalone launch against the SMART Health IT R4 sandbox with fhirclient 3.0.1. `launch.html` (and the patient picker `launch/launch.html`) builds `sandboxIss` and calls `FHIR.oauth2.authorize()` with public client `my_web_app`, read-only scopes and the redirect URI. `index.html` completes sign-in with `FHIR.oauth2.ready()`. See sections 1, 2 and 4. |
 | **Retrieve relevant FHIR data** | `index.html` reads Patient, Condition, AllergyIntolerance, MedicationRequest (with the included Medication), Immunization and Observation (8 LOINC codes) for `client.patient.id`, following every page: `loadSummary()`, `search()`, `searchMedicationRequests()`, `loadResults()`. See section 3. |
 | **Do something with that data** | Removes duplicate problems and medicines and splits them into current and past (`showProblems()`, `showMedications()`). Groups immunizations by vaccine (`groupImmunizations()`). Picks the latest height, blood pressure (from panel components), HDL and LDL, and shows height in feet and inches (`showResults()`, `renderBloodPressure()`, `formatHeight()`). Adds a patient-entered next appointment with a countdown and calendar file, and a printable summary. |
-| **Include a change to the starter app** | Six commits on `project-1`, listed in section 5: removed the SMART Health Link, added Recent results, honest missing-data messages, the card design, appointment and print, current and past grouping, and `patient/Medication.read` with `_include`. |
+| **Include a change to the starter app** | Eight commits on `project-1`, plus README updates, listed in section 5: removed the SMART Health Link, added Recent results, honest missing-data messages, the card design, appointment and print, current and past grouping, `patient/Medication.read` with `_include`, complete allergy reading, the patient picker redirect fix, and this README. |
 | **Present information accurately** | "None recorded in your health record." vs. "Could not load … This does not mean there are none." (`search()`, `fillList()`, `showResultsError()`). "Not recorded" and "date not recorded" for missing values. Entered-in-error records are left out. The appointment is labeled "Entered by you. Not from your health record." Synthetic data only, with a "Not for medical use" notice. WCAG AA contrast. See section 6. |
 | Sharing (IPS / SMART Health Link / QR code) | **Not applicable: removed in this version** (commit `ee71fdd`) |
 
@@ -194,6 +196,7 @@ All six commits are on the `project-1` branch.
 
 - **Live site:** it shows these features only after `project-1` is merged into `main` (see section 1).
 - **Recent results:** covers four measures only. A result recorded under a LOINC code the app doesn't list will show as "Not recorded".
+- **Problems ordering:** problems are listed "disorders first" based only on whether their text ends in "(disorder)". Some conditions recorded without that label go under "Other findings and situations" instead. For Reyna Ziemann, for example, this includes Hypertension and Prediabetes. Nothing is hidden; only the order and subheading are affected.
 - **Height:** converted to feet and inches only when the server sends centimeters. Other units are shown as sent.
 - **Next appointment:**
   - It is saved only in the browser where it was entered. It does not follow the patient to another device.
@@ -204,4 +207,4 @@ All six commits are on the `project-1` branch.
 
 ### What I learned
 
-> ✏️ **Placeholder — to be written by me in my own words:** _What I learned building this app, and what I would do next._
+Building this app taught me that SMART permissions decide what a patient sees. Eight of Bret's medicines showed no name until I added the `patient/Medication.read` scope, which made scopes feel real to me, not just settings.
