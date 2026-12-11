@@ -9,9 +9,10 @@
     /* Colors. Text colors are checked against white cards and the sky blue
        page for WCAG AA contrast (4.5:1 or better). */
     :root {
-      --page: #e3f2fd;      /* light sky blue */
+      --page: #87ceeb;      /* sky blue */
+      --page-link: #083358; /* dark navy for links on the blue page: about 7.4:1 */
       --card: #ffffff;
-      --text: #1b1f24;      /* about 16:1 on white */
+      --text: #1b1f24;      /* about 16.6:1 on white, 9.5:1 on the blue page */
       --muted: #47525e;     /* about 7.9:1 on white */
       --border: #c9d6e2;
       --accent: #0b5cad;    /* about 6.4:1 on white */
@@ -55,6 +56,8 @@
     /* Buttons and the top toolbar. Buttons are at least 44px tall for touch. */
     .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
     .toolbar .spacer { flex: 1; }
+    /* Sign out sits directly on the blue page, so it uses the darker link color. */
+    .toolbar a { color: var(--page-link); font-weight: 600; }
     .button-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
     button {
       font: inherit;
