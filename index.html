@@ -6,29 +6,148 @@
   <title>My summary | SMART Patient App</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 40rem; line-height: 1.45; padding: 0 1rem; }
-    section { margin-top: 1.5rem; }
-    h2 { font-size: 1.1rem; margin-bottom: 0.3rem; }
-    ul { margin: 0.2rem 0 0; padding-left: 1.2rem; }
-    .error { color: #8a1f1f; }
-    .muted { color: #444; }
-    /* Label/value rows for Recent results. */
-    .fields { margin: 0.2rem 0 0; }
-    .fields > div { display: grid; grid-template-columns: 9rem 1fr; gap: 0.25rem 1rem; padding: 0.5rem 0; border-top: 1px solid #ddd; }
-    .fields > div:first-child { border-top: 0; }
+    /* Colors. Text colors are checked against white cards and the sky blue
+       page for WCAG AA contrast (4.5:1 or better). */
+    :root {
+      --page: #e3f2fd;      /* light sky blue */
+      --card: #ffffff;
+      --text: #1b1f24;      /* about 16:1 on white */
+      --muted: #47525e;     /* about 7.9:1 on white */
+      --border: #c9d6e2;
+      --accent: #0b5cad;    /* about 6.4:1 on white */
+      --accent-dark: #084785;
+      --error: #8a1f1f;     /* about 9:1 on white */
+      --error-bg: #fdf0f0;
+      --note-bg: #fff6db;
+      --note-border: #b88a00;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 1.0625rem;
+      line-height: 1.5;
+    }
+    main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+    h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 1rem; }
+    h2 { font-size: 1.2rem; margin: 0 0 0.6rem; }
+    a { color: var(--accent); }
+    ul { margin: 0; padding-left: 1.2rem; }
+    li + li { margin-top: 0.25rem; }
+    p { margin: 0 0 0.75rem; }
+    p:last-child { margin-bottom: 0; }
+
+    /* Each section sits in its own white card. */
+    .card {
+      background: var(--card);
+      border-radius: 0.75rem;
+      box-shadow: 0 1px 3px rgba(16, 42, 67, 0.12), 0 4px 12px rgba(16, 42, 67, 0.08);
+      padding: 1.25rem;
+      margin-bottom: 1rem;
+    }
+
+    .error { color: var(--error); }
+    .muted { color: var(--muted); }
+    .alert { background: var(--error-bg); border-left: 4px solid var(--error); padding: 0.75rem 1rem; border-radius: 0.375rem; }
+
+    /* Buttons and the top toolbar. Buttons are at least 44px tall for touch. */
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
+    .toolbar .spacer { flex: 1; }
+    .button-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
+    button {
+      font: inherit;
+      font-size: 1rem;
+      min-height: 44px;
+      padding: 0.5rem 1rem;
+      border-radius: 0.5rem;
+      border: 1px solid var(--accent);
+      background: var(--card);
+      color: var(--accent);
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); color: #ffffff; }
+    button.primary:hover { background: var(--accent-dark); }
+    button:hover { border-color: var(--accent-dark); }
+    a:focus-visible, button:focus-visible, input:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Label/value rows for Recent results and the appointment. */
+    .fields { margin: 0; }
+    .fields > div { display: grid; grid-template-columns: 9rem 1fr; gap: 0.25rem 1rem; padding: 0.6rem 0; border-top: 1px solid var(--border); }
+    .fields > div:first-child { border-top: 0; padding-top: 0; }
     .fields dt { font-weight: 600; }
-    .fields dd { margin: 0; }
+    .fields dd { margin: 0; overflow-wrap: anywhere; }
     .value { font-variant-numeric: tabular-nums; }
-    .date { display: block; color: #444; font-size: 0.9375rem; }
+    .date { display: block; color: var(--muted); font-size: 0.9375rem; }
     .not-recorded { font-style: italic; }
-    @media (max-width: 30rem) { .fields > div { grid-template-columns: 1fr; } }
+
+    /* Next appointment. */
+    .self-entered {
+      background: var(--note-bg);
+      border-left: 4px solid var(--note-border);
+      padding: 0.5rem 0.75rem;
+      border-radius: 0.375rem;
+      font-size: 0.9375rem;
+    }
+    .countdown { font-weight: 600; margin-top: 0.75rem; }
+    .form-field { margin-bottom: 0.9rem; }
+    .form-field label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
+    .form-field input {
+      width: 100%;
+      font: inherit;
+      font-size: 1rem;
+      min-height: 44px;
+      padding: 0.5rem 0.6rem;
+      border: 1px solid #7a8794;
+      border-radius: 0.375rem;
+      color: var(--text);
+      background: var(--card);
+    }
+
+    /* Shown only when printing. */
+    .print-only { display: none; }
+
+    @media (max-width: 30rem) {
+      .fields > div { grid-template-columns: 1fr; }
+      h1 { font-size: 1.5rem; }
+      .card { padding: 1rem; }
+    }
+
+    /* Print view: white page, no buttons, forms or sign-out link,
+       cards kept whole where possible, a heading with the patient's name
+       and today's date, and a sandbox notice at the end. */
+    @media print {
+      body { background: #ffffff; font-size: 11pt; }
+      main { max-width: none; padding: 0; }
+      .no-print, button, form, #sign-out, #signed-out { display: none !important; }
+      .print-only { display: block; }
+      .card {
+        box-shadow: none;
+        border: 1px solid #999999;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .self-entered { background: none; border-left-color: #666666; }
+      .print-title { font-size: 18pt; font-weight: 700; margin: 0 0 0.25rem; }
+      .print-footer { margin-top: 1rem; font-size: 10pt; }
+      a { color: inherit; text-decoration: none; }
+    }
   </style>
 </head>
 <body>
   <main>
-    <h1>My summary</h1>
+    <h1 class="no-print">My summary</h1>
 
-    <section id="signed-out">
+    <div class="print-only" id="print-header">
+      <p class="print-title" id="print-name">Health summary</p>
+      <p>Printed on <span id="print-date"></span></p>
+    </div>
+
+    <section id="signed-out" class="card">
       <p>Sign in as the patient. This app shows a summary of your sandbox health record.</p>
       <ul>
         <li><a href="./launch.html">Sign in</a></li>
@@ -36,20 +155,93 @@
       </ul>
     </section>
 
-    <section id="record" hidden>
-      <h2>Patient</h2>
-      <p id="identity"></p>
+    <div id="record" hidden>
+      <div class="toolbar no-print">
+        <button type="button" id="print" class="primary">Print my summary</button>
+        <span class="spacer"></span>
+        <a href="./" id="sign-out">Sign out</a>
+      </div>
 
-      <h2>Problems</h2>
-      <ul id="problems"></ul>
-      <h2>Allergies</h2>
-      <ul id="allergies"></ul>
-      <h2>Medications</h2>
-      <ul id="medications"></ul>
-      <h2>Immunizations</h2>
-      <ul id="immunizations"></ul>
+      <section class="card" aria-labelledby="patient-heading">
+        <h2 id="patient-heading">Patient</h2>
+        <p id="identity"></p>
+      </section>
 
-      <section id="results" aria-labelledby="results-heading" aria-busy="true">
+      <section class="card" id="appointment" aria-labelledby="appointment-heading">
+        <h2 id="appointment-heading">Next appointment</h2>
+        <p class="self-entered">Entered by you. Not from your health record.</p>
+
+        <div id="appointment-empty" hidden>
+          <p>No upcoming appointment added.</p>
+          <div class="button-row">
+            <button type="button" id="appointment-add" class="primary">Add an appointment</button>
+          </div>
+        </div>
+
+        <div id="appointment-view" hidden>
+          <dl class="fields">
+            <div><dt>Date</dt><dd id="appointment-date"></dd></div>
+            <div><dt>Time</dt><dd id="appointment-time"></dd></div>
+            <div><dt>Doctor or clinic</dt><dd id="appointment-clinic"></dd></div>
+            <div><dt>Reason for visit</dt><dd id="appointment-reason"></dd></div>
+          </dl>
+          <p class="countdown" id="appointment-countdown"></p>
+          <div class="button-row">
+            <button type="button" id="appointment-edit">Edit</button>
+            <button type="button" id="appointment-clear">Clear</button>
+            <button type="button" id="appointment-ics">Add to my calendar</button>
+          </div>
+        </div>
+
+        <!-- No action attribute: this form is handled in the page and is never sent anywhere. -->
+        <form id="appointment-form" hidden novalidate>
+          <div class="form-field">
+            <label for="appointment-date-input">Date</label>
+            <input type="date" id="appointment-date-input" required>
+          </div>
+          <div class="form-field">
+            <label for="appointment-time-input">Time</label>
+            <input type="time" id="appointment-time-input">
+          </div>
+          <div class="form-field">
+            <label for="appointment-clinic-input">Doctor or clinic</label>
+            <input type="text" id="appointment-clinic-input" maxlength="120" autocomplete="off">
+          </div>
+          <div class="form-field">
+            <label for="appointment-reason-input">Reason for visit</label>
+            <input type="text" id="appointment-reason-input" maxlength="200" autocomplete="off">
+          </div>
+          <p id="appointment-form-error" class="error" role="alert" hidden></p>
+          <div class="button-row">
+            <button type="submit" class="primary">Save</button>
+            <button type="button" id="appointment-cancel">Cancel</button>
+          </div>
+        </form>
+
+        <p id="appointment-status" class="muted no-print" role="status"></p>
+      </section>
+
+      <section class="card" aria-labelledby="problems-heading">
+        <h2 id="problems-heading">Problems</h2>
+        <ul id="problems"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="allergies-heading">
+        <h2 id="allergies-heading">Allergies</h2>
+        <ul id="allergies"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="medications-heading">
+        <h2 id="medications-heading">Medications</h2>
+        <ul id="medications"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="immunizations-heading">
+        <h2 id="immunizations-heading">Immunizations</h2>
+        <ul id="immunizations"></ul>
+      </section>
+
+      <section class="card" id="results" aria-labelledby="results-heading" aria-busy="true">
         <h2 id="results-heading">Recent results</h2>
         <p id="results-loading" class="muted" role="status">Loading your results…</p>
         <p id="results-empty" class="muted" hidden>None recorded in your health record.</p>
@@ -62,10 +254,10 @@
         </dl>
       </section>
 
-      <p><a href="./" id="sign-out">Sign out</a></p>
-    </section>
+      <p class="print-only print-footer">Sandbox test data. Not for medical use.</p>
+    </div>
 
-    <p id="error" class="error" hidden></p>
+    <p id="error" class="alert error" role="alert" hidden></p>
   </main>
   <script>
     // LOINC codes the Recent results section asks the server for.
@@ -97,6 +289,9 @@
       .then(function (client) {
         return loadSummary(client).then(function (data) {
           showSummary(data);
+          // The appointment card uses only this browser's storage, keyed by
+          // the signed-in patient's id. Nothing from it goes to the FHIR server.
+          setUpAppointment(client.patient.id);
           // Results load on their own, so a failed Observation search
           // never hides the rest of the summary.
           return loadResults(client);
@@ -185,6 +380,8 @@
         patient.birthDate || "birth date not recorded",
         formatAge(patient.birthDate)
       ].join(" · ");
+      // The print heading uses the same name the Patient card shows.
+      document.getElementById("print-name").textContent = "Health summary: " + formatName(patient);
       fillList("problems", "problems", data.problems, function (item) { return codeText(item.code); });
       fillList("allergies", "allergies", data.allergies, function (item) { return codeText(item.code); });
       fillList("medications", "medications", data.medications, medicationName);
@@ -298,6 +495,260 @@
       var node = document.getElementById("error");
       node.hidden = false;
       node.textContent = (error && error.message) || String(error);
+    }
+
+    // ---- Print ----
+
+    // "Print my summary" fills in today's date for the print heading, then
+    // opens the browser's print dialog. The @media print styles hide buttons,
+    // the form and the sign-out link, and show the heading and footer.
+    document.getElementById("print").addEventListener("click", function () {
+      setPrintDate();
+      window.print();
+    });
+    // Also covers printing from the browser menu (Ctrl+P / Cmd+P).
+    window.addEventListener("beforeprint", setPrintDate);
+
+    // Writes today's date, such as "Dec 10, 2026", into "Printed on …".
+    function setPrintDate() {
+      document.getElementById("print-date").textContent = new Date()
+        .toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    }
+
+    // ---- Next appointment (entered by the patient, kept in this browser only) ----
+
+    // The appointment shown on screen: { date: "2026-12-22", time: "14:30",
+    // clinic: "...", reason: "..." } or null. Kept in memory too, so it still
+    // shows for this visit when the browser refuses to store it.
+    var appointment = null;
+    var appointmentKey = "";
+
+    // Runs once the patient is known. Reads any saved appointment for this
+    // patient from localStorage and wires up the buttons and the form.
+    // Nothing here calls the FHIR server.
+    function setUpAppointment(patientId) {
+      appointmentKey = "smart-patient-app:appointment:" + patientId;
+      appointment = readStoredAppointment();
+
+      document.getElementById("appointment-add").addEventListener("click", function () { openAppointmentForm(); });
+      document.getElementById("appointment-edit").addEventListener("click", function () { openAppointmentForm(); });
+      document.getElementById("appointment-cancel").addEventListener("click", function () {
+        setAppointmentStatus("");
+        showAppointment();
+      });
+      document.getElementById("appointment-clear").addEventListener("click", clearAppointment);
+      document.getElementById("appointment-ics").addEventListener("click", function () {
+        if (appointment) downloadIcs(appointment);
+      });
+      document.getElementById("appointment-form").addEventListener("submit", saveAppointment);
+
+      showAppointment();
+    }
+
+    // Reads the saved appointment from localStorage (wrapped in try/catch,
+    // because storage can be blocked or full). Returns null when nothing is
+    // saved or what is saved can't be read, and says so in the second case.
+    function readStoredAppointment() {
+      try {
+        var raw = localStorage.getItem(appointmentKey);
+        if (!raw) return null;
+        var saved = JSON.parse(raw);
+        return saved && isValidDate(saved.date) ? saved : null;
+      } catch (error) {
+        setAppointmentStatus("Your saved appointment could not be read from this browser.");
+        return null;
+      }
+    }
+
+    // Writes the appointment to localStorage. Returns true when it was saved,
+    // false when the browser refused (private mode, storage blocked or full).
+    function storeAppointment(value) {
+      try {
+        if (value) {
+          localStorage.setItem(appointmentKey, JSON.stringify(value));
+        } else {
+          localStorage.removeItem(appointmentKey);
+        }
+        return true;
+      } catch (error) {
+        return false;
+      }
+    }
+
+    // Shows the right part of the card: the details with a countdown and
+    // buttons, or "No upcoming appointment added." with an Add button.
+    function showAppointment() {
+      document.getElementById("appointment-form").hidden = true;
+      document.getElementById("appointment-empty").hidden = !!appointment;
+      document.getElementById("appointment-view").hidden = !appointment;
+      if (!appointment) return;
+
+      document.getElementById("appointment-date").textContent = formatDate(appointment.date);
+      setOptionalText("appointment-time", appointment.time ? formatTime(appointment.time) : "");
+      setOptionalText("appointment-clinic", appointment.clinic);
+      setOptionalText("appointment-reason", appointment.reason);
+      document.getElementById("appointment-countdown").textContent = countdownText(appointment.date);
+    }
+
+    // Writes a detail, or "Not added" in italics when the patient left it blank.
+    function setOptionalText(elementId, text) {
+      var node = document.getElementById(elementId);
+      node.textContent = text || "Not added";
+      node.className = text ? "" : "not-recorded";
+    }
+
+    // Opens the form, filled with the current appointment when editing,
+    // and moves focus to the date field (which shows a calendar picker).
+    function openAppointmentForm() {
+      var current = appointment || {};
+      document.getElementById("appointment-date-input").value = current.date || "";
+      document.getElementById("appointment-time-input").value = current.time || "";
+      document.getElementById("appointment-clinic-input").value = current.clinic || "";
+      document.getElementById("appointment-reason-input").value = current.reason || "";
+      document.getElementById("appointment-form-error").hidden = true;
+      document.getElementById("appointment-empty").hidden = true;
+      document.getElementById("appointment-view").hidden = true;
+      document.getElementById("appointment-form").hidden = false;
+      document.getElementById("appointment-date-input").focus();
+    }
+
+    // Save button. Reads the four fields, requires a valid date, keeps the
+    // appointment in memory and tries to store it in this browser.
+    // The patient sees the details, or a note that it could not be saved and
+    // will only show for this visit. The form is never sent anywhere.
+    function saveAppointment(event) {
+      event.preventDefault();
+      var date = document.getElementById("appointment-date-input").value;
+      if (!isValidDate(date)) {
+        var formError = document.getElementById("appointment-form-error");
+        formError.textContent = "Choose a date for the appointment.";
+        formError.hidden = false;
+        document.getElementById("appointment-date-input").focus();
+        return;
+      }
+      appointment = {
+        date: date,
+        time: document.getElementById("appointment-time-input").value,
+        clinic: document.getElementById("appointment-clinic-input").value.trim(),
+        reason: document.getElementById("appointment-reason-input").value.trim()
+      };
+      setAppointmentStatus(storeAppointment(appointment)
+        ? "Saved in this browser."
+        : "Could not save this appointment in your browser. It will show for this visit only.");
+      showAppointment();
+    }
+
+    // Clear button. Removes the appointment from the screen and from storage.
+    function clearAppointment() {
+      appointment = null;
+      setAppointmentStatus(storeAppointment(null)
+        ? "Appointment cleared."
+        : "Cleared for this visit, but the saved copy in this browser could not be removed.");
+      showAppointment();
+    }
+
+    function setAppointmentStatus(text) {
+      document.getElementById("appointment-status").textContent = text;
+    }
+
+    // Checks for a real calendar date written as YYYY-MM-DD.
+    function isValidDate(value) {
+      var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+      if (!match) return false;
+      var date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      return date.getMonth() === Number(match[2]) - 1 && date.getDate() === Number(match[3]);
+    }
+
+    // Counts whole calendar days from today to the appointment date (local time).
+    // The patient sees "Today", "Tomorrow", "In 12 days", or
+    // "This appointment date has passed."
+    function countdownText(dateValue) {
+      var parts = dateValue.split("-").map(Number);
+      var target = new Date(parts[0], parts[1] - 1, parts[2]);
+      var now = new Date();
+      var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      // Math.round absorbs the one-hour shift on daylight-saving days.
+      var days = Math.round((target - today) / 86400000);
+      if (days < 0) return "This appointment date has passed.";
+      if (days === 0) return "Today";
+      if (days === 1) return "Tomorrow";
+      return "In " + days + " days";
+    }
+
+    // Turns "14:30" into the patient's local style, such as "2:30 PM".
+    function formatTime(value) {
+      var parts = value.split(":").map(Number);
+      return new Date(2000, 0, 1, parts[0], parts[1])
+        .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    }
+
+    // "Add to my calendar". Builds a standard iCalendar (.ics) file in the
+    // browser and downloads it; nothing is uploaded. With a time, the event
+    // lasts one hour in the device's local time; without one, it is an
+    // all-day event. The clinic is the title and location, the reason is the
+    // description.
+    function downloadIcs(item) {
+      var d = item.date.replace(/-/g, "");
+      var lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//SMART Patient App//Next appointment//EN",
+        "CALSCALE:GREGORIAN",
+        "BEGIN:VEVENT",
+        "UID:" + Date.now() + "-" + Math.random().toString(36).slice(2) + "@smart-patient-app",
+        "DTSTAMP:" + new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")
+      ];
+      if (item.time) {
+        var parts = item.date.split("-").map(Number);
+        var hm = item.time.split(":").map(Number);
+        var start = new Date(parts[0], parts[1] - 1, parts[2], hm[0], hm[1]);
+        var end = new Date(start.getTime() + 60 * 60 * 1000);
+        lines.push("DTSTART:" + icsLocalTime(start), "DTEND:" + icsLocalTime(end));
+      } else {
+        var parts2 = item.date.split("-").map(Number);
+        var next = new Date(parts2[0], parts2[1] - 1, parts2[2] + 1);
+        lines.push("DTSTART;VALUE=DATE:" + d, "DTEND;VALUE=DATE:" + icsLocalTime(next).slice(0, 8));
+      }
+      lines.push("SUMMARY:" + icsText(item.clinic ? "Appointment: " + item.clinic : "Appointment"));
+      if (item.clinic) lines.push("LOCATION:" + icsText(item.clinic));
+      if (item.reason) lines.push("DESCRIPTION:" + icsText("Reason for visit: " + item.reason));
+      lines.push("END:VEVENT", "END:VCALENDAR");
+
+      var body = lines.map(foldIcsLine).join("\r\n") + "\r\n";
+      var blob = new Blob([body], { type: "text/calendar;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = "appointment-" + item.date + ".ics";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+
+    // Formats a Date as local "floating" time, 20261222T143000, which
+    // calendars read as the time on the device that opens the file.
+    function icsLocalTime(date) {
+      function pad(n) { return String(n).padStart(2, "0"); }
+      return date.getFullYear() + pad(date.getMonth() + 1) + pad(date.getDate())
+        + "T" + pad(date.getHours()) + pad(date.getMinutes()) + "00";
+    }
+
+    // Escapes text the way iCalendar requires (backslash, semicolon, comma, new line).
+    function icsText(value) {
+      return String(value).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+    }
+
+    // iCalendar lines should be at most 75 characters; longer ones continue
+    // on the next line starting with a space.
+    function foldIcsLine(line) {
+      var out = [];
+      while (line.length > 74) {
+        out.push(line.slice(0, 74));
+        line = " " + line.slice(74);
+      }
+      out.push(line);
+      return out.join("\r\n");
     }
 
     // ---- Recent results ----
