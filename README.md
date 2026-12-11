@@ -10,7 +10,7 @@ My Visit Summary is a patient-facing SMART on FHIR web app that helps a patient 
 
 **Start here:** https://payegabie.github.io/Gabiepaye-patient-summary/launch.html
 
-> **Note:** GitHub Pages publishes the `main` branch. The features described in this README are on the `project-1` branch and appear on the live site after `project-1` is merged into `main`. Until then, the live site shows the earlier starter version.
+> **Note:** GitHub Pages publishes the `main` branch. The features described in this README are live there now.
 
 ### Recommended: the patient picker (`launch/launch.html`)
 
@@ -201,7 +201,7 @@ Eight commits on `project-1`, plus README updates.
 
 ### Known limitations
 
-- **Live site:** it shows these features only after `project-1` is merged into `main` (see section 1).
+- **Live site:** GitHub Pages serves the `main` branch, so the live site shows only what has been merged into `main`. A change appears there a few minutes after it is merged (see section 1).
 - **Recent results:** covers four measures only. A result recorded under a LOINC code the app doesn't list will show as "Not recorded".
 - **Problems ordering:** problems are listed "disorders first" based only on whether their text ends in "(disorder)". Some conditions recorded without that label go under "Other findings and situations" instead. For Reyna Ziemann, for example, this includes Hypertension and Prediabetes. Nothing is hidden; only the order and subheading are affected.
 - **Height:** converted to feet and inches only when the server sends centimeters. Other units are shown as sent.
