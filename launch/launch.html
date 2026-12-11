@@ -25,6 +25,30 @@
 
     document.getElementById("browse").addEventListener("click", choosePatient);
 
+    // Direct launch: a link such as launch.html?patient=<id> skips the
+    // "Browse patients" step and starts sign-in for that patient straight away,
+    // through the same signInAs() and authorize() code as the picker (so the
+    // sandbox still shows Patient Login, then Authorize App Launch).
+    // The id is used only if it looks like a sandbox id: letters, digits and
+    // hyphens, 1 to 64 characters. Anything else is ignored, the normal picker
+    // stays on screen, and a short message says the link was not used.
+    // Without ?patient= the page works exactly as before.
+    startFromLink();
+
+    function startFromLink() {
+      var params = new URLSearchParams(location.search);
+      if (!params.has("patient")) {
+        return;
+      }
+      var patientId = params.get("patient");
+      if (!/^[A-Za-z0-9-]{1,64}$/.test(patientId)) {
+        showError("The patient in this link is not a valid id, so it was not used. Choose a patient below.");
+        return;
+      }
+      document.getElementById("browse").disabled = true;
+      signInAs(patientId, "Starting sign-in for the selected patient…");
+    }
+
     // The sandbox login dropdown only lists 10 patients. This opens the full
     // patient browser instead, and sign-in starts only after a person is chosen.
     function choosePatient() {
@@ -72,14 +96,17 @@
       window.addEventListener("message", onMessage);
     }
 
-    function signInAs(patientId) {
-      document.getElementById("status").textContent = "Starting sign-in…";
+    // Starts sign-in for one patient id. startMessage (used by a direct-launch
+    // link) replaces the usual "Starting sign-in…" text and stays on screen
+    // until the sandbox page opens.
+    function signInAs(patientId, startMessage) {
+      document.getElementById("status").textContent = startMessage || "Starting sign-in…";
       // Name lookup is only so the page can say who was picked. Sign-in
       // continues even if the open server does not answer.
       fetch("https://r4.smarthealthit.org/Patient/" + encodeURIComponent(patientId))
         .then(function (response) { return response.ok ? response.json() : null; })
         .then(function (patient) {
-          if (patient) {
+          if (patient && !startMessage) {
             document.getElementById("status").textContent = "Signing in as " + formatName(patient) + "…";
           }
         })
@@ -114,6 +141,8 @@
         redirectUri: "../index.html",
         iss: sandboxIss
       }).catch(function (error) {
+        // Sign-in could not start: show why and let the patient use the picker.
+        document.getElementById("browse").disabled = false;
         showError(error.message || String(error));
       });
     }
