@@ -6,13 +6,25 @@ My Visit Summary is a patient-facing SMART on FHIR web app that helps a patient 
 
 ## 1. Launch the app
 
-### Live app (GitHub Pages)
+### Quickest way to test
 
-**Start here:** https://payegabie.github.io/Gabiepaye-patient-summary/launch.html
+**Open:** https://payegabie.github.io/Gabiepaye-patient-summary/launch/launch.html?patient=76d2fa2d-66a6-4823-8dab-52cd70822844
+
+This link skips the patient search and goes straight to sign-in for **Mrs. Reyna Ziemann**:
+
+1. **Patient Login** (sandbox page, authentication) for Reyna Ziemann. Sign in as her.
+2. **Authorize App Launch** (sandbox page, authorization), which shows the scopes the app asks for. Approve the launch.
+3. **The summary**, which lists her 10 allergies along with her problems, medications, immunizations and recent results.
+
+The picker page accepts `?patient=<id>` only if the id contains just letters, digits and hyphens (up to 64 characters). Otherwise it ignores the link and shows the normal picker.
+
+### Live app (GitHub Pages)
 
 > **Note:** GitHub Pages publishes the `main` branch. The features described in this README are live there now.
 
-### Recommended: the patient picker (`launch/launch.html`)
+The two ways below are alternatives to the quick link.
+
+### Alternative 1: the patient picker (`launch/launch.html`)
 
 **Start here:** https://payegabie.github.io/Gabiepaye-patient-summary/launch/launch.html
 
@@ -35,7 +47,7 @@ The flow is: **Browse patients → choose patient → Patient Login (authenticat
    - **Recent results:** height, blood pressure, HDL, LDL
    - A **Print my summary** button at the top, and **Sign out**
 
-### Alternative: the sandbox's dropdown (`launch.html`)
+### Alternative 2: the sandbox's dropdown (`launch.html`)
 
 https://payegabie.github.io/Gabiepaye-patient-summary/launch.html skips the picker:
 
