@@ -102,8 +102,14 @@
 
       FHIR.oauth2.authorize({
         clientId: "my_web_app",
-        scope: "launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/Immunization.read patient/Observation.read",
-        redirectUri: "index.html",
+        // patient/Medication.read lets the app read the Medication records that
+        // some prescriptions point to, so it can show the medicine's real name.
+        scope: "launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/Medication.read patient/Immunization.read patient/Observation.read",
+        // This page lives in the launch/ folder, and fhir-client resolves the
+        // redirect relative to it. "../index.html" returns to the app's main
+        // index.html; plain "index.html" would point to launch/index.html,
+        // which does not exist.
+        redirectUri: "../index.html",
         iss: sandboxIss
       }).catch(function (error) {
         showError(error.message || String(error));

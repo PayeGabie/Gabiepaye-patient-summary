@@ -5,68 +5,330 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>My summary | SMART Patient App</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 40rem; line-height: 1.45; padding: 0 1rem; }
-    section { margin-top: 1.5rem; }
-    h2 { font-size: 1.1rem; margin-bottom: 0.3rem; }
-    ul { margin: 0.2rem 0 0; padding-left: 1.2rem; }
-    button, textarea { font: inherit; }
-    textarea { width: 100%; min-height: 6rem; }
-    .error { color: #8a1f1f; }
-    .muted { color: #444; }
-    #qr { display: none; margin-top: 0.75rem; }
+    /* Colors. Text colors are checked against white cards and the sky blue
+       page for WCAG AA contrast (4.5:1 or better). */
+    :root {
+      --page: #87ceeb;      /* sky blue */
+      --page-link: #083358; /* dark navy for links on the blue page: about 7.4:1 */
+      --card: #ffffff;
+      --text: #1b1f24;      /* about 16.6:1 on white, 9.5:1 on the blue page */
+      --muted: #47525e;     /* about 7.9:1 on white */
+      --border: #c9d6e2;
+      --accent: #0b5cad;    /* about 6.4:1 on white */
+      --accent-dark: #084785;
+      --error: #8a1f1f;     /* about 9:1 on white */
+      --error-bg: #fdf0f0;
+      --note-bg: #fff6db;
+      --note-border: #b88a00;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 1.0625rem;
+      line-height: 1.5;
+    }
+    main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+    h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 1rem; }
+    h2 { font-size: 1.2rem; margin: 0 0 0.6rem; }
+    a { color: var(--accent); }
+    ul { margin: 0; padding-left: 1.2rem; }
+    li + li { margin-top: 0.25rem; }
+    p { margin: 0 0 0.75rem; }
+    p:last-child { margin-bottom: 0; }
+
+    /* Each section sits in its own white card. */
+    .card {
+      background: var(--card);
+      border-radius: 0.75rem;
+      box-shadow: 0 1px 3px rgba(16, 42, 67, 0.12), 0 4px 12px rgba(16, 42, 67, 0.08);
+      padding: 1.25rem;
+      margin-bottom: 1rem;
+    }
+
+    .error { color: var(--error); }
+    .muted { color: var(--muted); }
+    .alert { background: var(--error-bg); border-left: 4px solid var(--error); padding: 0.75rem 1rem; border-radius: 0.375rem; }
+
+    /* Buttons and the top toolbar. Buttons are at least 44px tall for touch. */
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
+    .toolbar .spacer { flex: 1; }
+    /* Sign out sits directly on the blue page, so it uses the darker link color. */
+    .toolbar a { color: var(--page-link); font-weight: 600; }
+    .button-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
+    button {
+      font: inherit;
+      font-size: 1rem;
+      min-height: 44px;
+      padding: 0.5rem 1rem;
+      border-radius: 0.5rem;
+      border: 1px solid var(--accent);
+      background: var(--card);
+      color: var(--accent);
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); color: #ffffff; }
+    button.primary:hover { background: var(--accent-dark); }
+    button:hover { border-color: var(--accent-dark); }
+    a:focus-visible, button:focus-visible, input:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Label/value rows for Recent results and the appointment. */
+    .fields { margin: 0; }
+    .fields > div { display: grid; grid-template-columns: 9rem 1fr; gap: 0.25rem 1rem; padding: 0.6rem 0; border-top: 1px solid var(--border); }
+    .fields > div:first-child { border-top: 0; padding-top: 0; }
+    .fields dt { font-weight: 600; }
+    .fields dd { margin: 0; overflow-wrap: anywhere; }
+    .value { font-variant-numeric: tabular-nums; }
+    .date { display: block; color: var(--muted); font-size: 0.9375rem; }
+    .not-recorded { font-style: italic; }
+
+    /* Next appointment. */
+    .self-entered {
+      background: var(--note-bg);
+      border-left: 4px solid var(--note-border);
+      padding: 0.5rem 0.75rem;
+      border-radius: 0.375rem;
+      font-size: 0.9375rem;
+    }
+    .countdown { font-weight: 600; margin-top: 0.75rem; }
+    .form-field { margin-bottom: 0.9rem; }
+    .form-field label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
+    .form-field input {
+      width: 100%;
+      font: inherit;
+      font-size: 1rem;
+      min-height: 44px;
+      padding: 0.5rem 0.6rem;
+      border: 1px solid #7a8794;
+      border-radius: 0.375rem;
+      color: var(--text);
+      background: var(--card);
+    }
+
+    /* Current / Past groups inside Problems and Medications. */
+    .group-heading { font-size: 1.05rem; margin: 1rem 0 0.4rem; }
+    .group-heading:first-child { margin-top: 0; }
+    .subheading { font-size: 0.95rem; font-weight: 600; color: var(--muted); margin: 0.9rem 0 0.3rem; }
+    .past { margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 0.5rem; }
+    .past > summary {
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 1.05rem;
+      min-height: 44px;
+      display: list-item;
+      padding: 0.6rem 0;
+      color: var(--accent);
+    }
+    .past > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .past > summary .hint { font-weight: 400; font-size: 0.9375rem; color: var(--muted); }
+
+    /* Shown only when printing. */
+    .print-only { display: none; }
+
+    @media (max-width: 30rem) {
+      .fields > div { grid-template-columns: 1fr; }
+      h1 { font-size: 1.5rem; }
+      .card { padding: 1rem; }
+    }
+
+    /* Print view: white page, no buttons, forms or sign-out link,
+       long cards may continue onto the next page but headings stay with
+       their first lines, short cards are kept whole, collapsed sections are
+       printed open, a heading with the patient's name and today's date, and
+       a sandbox notice at the end. */
+    @media print {
+      body { background: #ffffff; font-size: 11pt; }
+      main { max-width: none; padding: 0; }
+      .no-print, button, form, #sign-out, #signed-out { display: none !important; }
+      .print-only { display: block; }
+      .card {
+        box-shadow: none;
+        border: 1px solid #999999;
+      }
+      /* Short cards (Patient, Next appointment) stay on one page. */
+      .keep-together { break-inside: avoid; page-break-inside: avoid; }
+      /* Never end a page right after a heading. */
+      h2, h3, .subheading, .past > summary { break-after: avoid; page-break-after: avoid; }
+      /* Don't split a single line or result row across pages. */
+      li, .fields > div { break-inside: avoid; page-break-inside: avoid; }
+      p, li { orphans: 3; widows: 3; }
+      /* Show collapsed content (browsers that support ::details-content);
+         the beforeprint script also opens every collapsed section. */
+      details::details-content { content-visibility: visible; display: block; }
+      .past > summary { color: inherit; list-style: none; }
+      .past > summary .hint { display: none; }
+      .self-entered { background: none; border-left-color: #666666; }
+      .print-title { font-size: 18pt; font-weight: 700; margin: 0 0 0.25rem; }
+      .print-footer { margin-top: 1rem; font-size: 10pt; }
+      a { color: inherit; text-decoration: none; }
+    }
   </style>
 </head>
 <body>
   <main>
-    <h1>My summary</h1>
+    <h1 class="no-print">My summary</h1>
 
-    <section id="signed-out">
-      <p>Sign in as the patient. This app builds an International Patient Summary from your sandbox record, then a SMART Health Link you can scan.</p>
+    <div class="print-only" id="print-header">
+      <p class="print-title" id="print-name">Health summary</p>
+      <p>Printed on <span id="print-date"></span></p>
+    </div>
+
+    <section id="signed-out" class="card">
+      <p>Sign in as the patient. This app shows a summary of your sandbox health record.</p>
       <ul>
         <li><a href="./launch.html">Sign in</a></li>
         <li><a href="./health.html">Health check</a></li>
       </ul>
     </section>
 
-    <section id="record" hidden>
-      <h2>Patient</h2>
-      <p id="identity"></p>
+    <div id="record" hidden>
+      <div class="toolbar no-print">
+        <button type="button" id="print" class="primary">Print my summary</button>
+        <span class="spacer"></span>
+        <a href="./" id="sign-out">Sign out</a>
+      </div>
 
-      <h2>Problems</h2>
-      <ul id="problems"></ul>
-      <h2>Allergies</h2>
-      <ul id="allergies"></ul>
-      <h2>Medications</h2>
-      <ul id="medications"></ul>
-      <h2>Immunizations</h2>
-      <ul id="immunizations"></ul>
-      <h2>Results</h2>
-      <ul id="results"></ul>
-
-      <section>
-        <h2>SMART Health Link</h2>
-        <p class="muted">Creates a SMART Health Link and hosts the encrypted summary on the public SHL demo server so you can scan right away.</p>
-        <p><button id="share" type="button">Create health link</button></p>
-        <p id="share-status" class="muted"></p>
-        <textarea id="share-link" hidden readonly></textarea>
-        <p id="qr" aria-label="QR code for the SMART Health Link"></p>
+      <section class="card keep-together" aria-labelledby="patient-heading">
+        <h2 id="patient-heading">Patient</h2>
+        <p id="identity"></p>
       </section>
 
-      <p><a href="./" id="sign-out">Sign out</a></p>
-    </section>
+      <section class="card keep-together" id="appointment" aria-labelledby="appointment-heading">
+        <h2 id="appointment-heading">Next appointment</h2>
+        <p class="self-entered">Entered by you. Not from your health record.</p>
 
-    <p id="error" class="error" hidden></p>
+        <div id="appointment-empty" hidden>
+          <p>No upcoming appointment added.</p>
+          <div class="button-row">
+            <button type="button" id="appointment-add" class="primary">Add an appointment</button>
+          </div>
+        </div>
+
+        <div id="appointment-view" hidden>
+          <dl class="fields">
+            <div><dt>Date</dt><dd id="appointment-date"></dd></div>
+            <div><dt>Time</dt><dd id="appointment-time"></dd></div>
+            <div><dt>Doctor or clinic</dt><dd id="appointment-clinic"></dd></div>
+            <div><dt>Reason for visit</dt><dd id="appointment-reason"></dd></div>
+          </dl>
+          <p class="countdown" id="appointment-countdown"></p>
+          <div class="button-row">
+            <button type="button" id="appointment-edit">Edit</button>
+            <button type="button" id="appointment-clear">Clear</button>
+            <button type="button" id="appointment-ics">Add to my calendar</button>
+          </div>
+        </div>
+
+        <!-- No action attribute: this form is handled in the page and is never sent anywhere. -->
+        <form id="appointment-form" hidden novalidate>
+          <div class="form-field">
+            <label for="appointment-date-input">Date</label>
+            <input type="date" id="appointment-date-input" required>
+          </div>
+          <div class="form-field">
+            <label for="appointment-time-input">Time</label>
+            <input type="time" id="appointment-time-input">
+          </div>
+          <div class="form-field">
+            <label for="appointment-clinic-input">Doctor or clinic</label>
+            <input type="text" id="appointment-clinic-input" maxlength="120" autocomplete="off">
+          </div>
+          <div class="form-field">
+            <label for="appointment-reason-input">Reason for visit</label>
+            <input type="text" id="appointment-reason-input" maxlength="200" autocomplete="off">
+          </div>
+          <p id="appointment-form-error" class="error" role="alert" hidden></p>
+          <div class="button-row">
+            <button type="submit" class="primary">Save</button>
+            <button type="button" id="appointment-cancel">Cancel</button>
+          </div>
+        </form>
+
+        <p id="appointment-status" class="muted no-print" role="status"></p>
+      </section>
+
+      <section class="card" aria-labelledby="problems-heading">
+        <h2 id="problems-heading">Problems</h2>
+        <div id="problems"></div>
+      </section>
+
+      <section class="card" aria-labelledby="allergies-heading">
+        <h2 id="allergies-heading">Allergies</h2>
+        <ul id="allergies"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="medications-heading">
+        <h2 id="medications-heading">Medications</h2>
+        <div id="medications"></div>
+      </section>
+
+      <section class="card" aria-labelledby="immunizations-heading">
+        <h2 id="immunizations-heading">Immunizations</h2>
+        <ul id="immunizations"></ul>
+      </section>
+
+      <section class="card" id="results" aria-labelledby="results-heading" aria-busy="true">
+        <h2 id="results-heading">Recent results</h2>
+        <p id="results-loading" class="muted" role="status">Loading your results…</p>
+        <p id="results-empty" class="muted" hidden>None recorded in your health record.</p>
+        <p id="results-error" class="error" role="alert" hidden></p>
+        <dl class="fields" id="results-list" hidden>
+          <div><dt>Height</dt><dd id="result-height"></dd></div>
+          <div><dt>Blood pressure</dt><dd id="result-bp"></dd></div>
+          <div><dt>HDL</dt><dd id="result-hdl"></dd></div>
+          <div><dt>LDL</dt><dd id="result-ldl"></dd></div>
+        </dl>
+      </section>
+
+      <p class="print-only print-footer">Sandbox test data. Not for medical use.</p>
+    </div>
+
+    <p id="error" class="alert error" role="alert" hidden></p>
   </main>
   <script>
+    // LOINC codes the Recent results section asks the server for.
+    // Each row accepts a list of codes, because servers record the same thing
+    // under different codes. The SMART sandbox (Synthea data) stores the blood
+    // pressure panel as 55284-4 instead of 85354-9, and LDL as 18262-6
+    // (LDL, calculated) instead of 13457-7.
+    var LOINC = "http://loinc.org";
+    var CODES = {
+      height: ["8302-2"],
+      bpPanel: ["85354-9", "55284-4"],
+      systolic: ["8480-6"],
+      diastolic: ["8462-4"],
+      hdl: ["2085-9"],
+      ldl: ["13457-7", "18262-6"]
+    };
+
+    // Messages shown when a section cannot be filled. A failed request must
+    // never read like an empty record.
+    var EMPTY_TEXT = "None recorded in your health record.";
+    function failedText(sectionName) {
+      return "Could not load " + sectionName + ". This does not mean there are none.";
+    }
+
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
-    var summary = null;
 
     FHIR.oauth2.ready()
-      .then(loadSummary)
-      .then(showSummary)
+      .then(function (client) {
+        return loadSummary(client).then(function (data) {
+          showSummary(data);
+          // The appointment card uses only this browser's storage, keyed by
+          // the signed-in patient's id. Nothing from it goes to the FHIR server.
+          setUpAppointment(client.patient.id);
+          // Results load on their own, so a failed Observation search
+          // never hides the rest of the summary.
+          return loadResults(client);
+        });
+      })
       .catch(function (error) {
         if (cameBackFromAuth) showError(error);
       });
@@ -77,44 +339,93 @@
       location.href = "./";
     });
 
-    document.getElementById("share").addEventListener("click", function () {
-      createHealthLink(summary).catch(function (error) {
-        document.getElementById("share-status").textContent = error.message || String(error);
-      });
-    });
-
-    // The sandbox does not implement Patient/$summary. These reads are the
-    // sections of an International Patient Summary, scoped to the signed-in patient.
+    // Requests: the signed-in Patient, then one search each for Condition,
+    // AllergyIntolerance, MedicationRequest and Immunization for that patient.
+    // Every search follows all pages, so lists, grouping, counts and
+    // "most recent" dates use the whole record, not just the first 20.
+    // Observations are not searched here: Recent results has its own search.
+    // Each search result says whether it worked (ok) and what it found (items),
+    // so the page can tell "none recorded" apart from "could not load".
+    // If the Patient read itself fails, the page shows the error message instead.
     function loadSummary(client) {
       var id = client.patient.id;
       return Promise.all([
         client.patient.read(),
-        search(client, "Condition", id),
-        search(client, "AllergyIntolerance", id),
-        search(client, "MedicationRequest", id),
-        search(client, "Immunization", id),
-        search(client, "Observation", id)
+        search(client, "Condition", id, true),
+        search(client, "AllergyIntolerance", id, true),
+        searchMedicationRequests(client, id),
+        search(client, "Immunization", id, true)
       ]).then(function (rows) {
-        summary = {
+        return {
           patient: rows[0],
           problems: rows[1],
           allergies: rows[2],
           medications: rows[3],
-          immunizations: rows[4],
-          results: rows[5]
+          immunizations: rows[4]
         };
-        return summary;
       });
     }
 
-    function search(client, type, patientId) {
-      return client.request(type + "?patient=" + encodeURIComponent(patientId) + "&_count=20")
-        .then(function (bundle) {
-          return ((bundle && bundle.entry) || []).map(function (entry) { return entry.resource; }).filter(Boolean);
-        })
-        .catch(function () { return []; });
+    // Requests: GET MedicationRequest?patient=<id>&_include=MedicationRequest:medication,
+    // following every page. _include asks the server to send, in the same
+    // response, the Medication records that prescriptions point to (needs the
+    // patient/Medication.read scope), so their real names can be shown.
+    // If the server refuses _include, it tries once more without it, so the
+    // list still loads and unnamed items fall back to "Name not available in
+    // your record". Returns { ok, items, included } like search().
+    function searchMedicationRequests(client, patientId) {
+      return search(client, "MedicationRequest", patientId, true, "&_include=MedicationRequest:medication")
+        .then(function (result) {
+          return result.ok ? result : search(client, "MedicationRequest", patientId, true);
+        });
     }
 
+    // Requests: GET <type>?patient=<signed-in patient id>&_count=20 (+ extraParams).
+    // With allPages, it follows every "next" link (pageLimit 0) instead of
+    // stopping at the first 20.
+    // Reads Bundle.entry[].resource and keeps resources of the requested type
+    // as items (a server can also include an OperationOutcome). Any other
+    // resources the server sent because of _include are kept in "included",
+    // keyed "Type/id", for looking up references.
+    // Returns { ok: true, items: [...], included: {...} } when the search worked,
+    // even if it found nothing, and { ok: false, items: [], included: {} } when
+    // the request failed or the server did not send back a search Bundle. It
+    // never turns a failure into an empty list.
+    function search(client, type, patientId, allPages, extraParams) {
+      var url = type + "?patient=" + encodeURIComponent(patientId) + "&_count=20" + (extraParams || "");
+      return client.request(url, allPages ? { pageLimit: 0 } : {})
+        .then(function (response) {
+          // With pageLimit 0 the client returns one Bundle per page.
+          var bundles = Array.isArray(response) ? response : [response];
+          var allBundles = bundles.every(function (bundle) {
+            return bundle && bundle.resourceType === "Bundle";
+          });
+          if (!bundles.length || !allBundles) {
+            return { ok: false, items: [], included: {} };
+          }
+          var items = [];
+          var included = {};
+          bundles.forEach(function (bundle) {
+            (bundle.entry || []).forEach(function (entry) {
+              var resource = entry && entry.resource;
+              if (!resource) return;
+              var isMatch = !entry.search || entry.search.mode !== "include";
+              if (resource.resourceType === type && isMatch) {
+                items.push(resource);
+              } else if (resource.resourceType !== "OperationOutcome" && resource.id) {
+                included[resource.resourceType + "/" + resource.id] = resource;
+              }
+            });
+          });
+          return { ok: true, items: items, included: included };
+        })
+        .catch(function () { return { ok: false, items: [], included: {} }; });
+    }
+
+    // Shows the patient line and the four list sections.
+    // The patient sees name · gender · birth date · age, then each section's
+    // items, "None recorded in your health record." when a search found nothing,
+    // or "Could not load <section>. This does not mean there are none." when it failed.
     function showSummary(data) {
       document.getElementById("signed-out").hidden = true;
       document.getElementById("record").hidden = false;
@@ -125,141 +436,95 @@
         patient.birthDate || "birth date not recorded",
         formatAge(patient.birthDate)
       ].join(" · ");
-      fillList("problems", data.problems, function (item) { return codeText(item.code); });
-      fillList("allergies", data.allergies, function (item) { return codeText(item.code); });
-      fillList("medications", data.medications, medicationName);
-      fillList("immunizations", data.immunizations, function (item) { return codeText(item.vaccineCode); });
-      fillList("results", data.results, resultLine);
+      // The print heading uses the same name the Patient card shows.
+      document.getElementById("print-name").textContent = "Health summary: " + formatName(patient);
+      showProblems(data.problems);
+      fillList("allergies", "allergies", withoutAllergiesInError(data.allergies), function (item) { return codeText(item.code); });
+      showMedications(data.medications);
+      fillList("immunizations", "immunizations", groupImmunizations(data.immunizations), immunizationLine);
     }
 
-    function fillList(id, items, label) {
+    // Allergies card. Leaves out AllergyIntolerance records whose
+    // verificationStatus is "entered-in-error" (recorded by mistake).
+    // A failed search stays failed, so the patient still sees "Could not load
+    // allergies…"; if nothing is left, they see "None recorded in your health record."
+    function withoutAllergiesInError(result) {
+      if (!result.ok) return result;
+      return {
+        ok: true,
+        items: result.items.filter(function (item) {
+          return codingCode(item.verificationStatus) !== "entered-in-error";
+        })
+      };
+    }
+
+    // Turns the Immunization search result into one entry per vaccine.
+    // Reads vaccineCode (its text, or the first coding's display) as the name,
+    // counts the doses and keeps the latest occurrenceDateTime.
+    // Skips records marked status "not-done" or "entered-in-error", since those
+    // are not doses given. Groups are sorted most recent first; groups with no
+    // dates go last. A failed search stays failed.
+    function groupImmunizations(result) {
+      if (!result.ok) return result;
+      var groups = {};
+      var order = [];
+      result.items.forEach(function (item) {
+        if (item.status === "not-done" || item.status === "entered-in-error") return;
+        var name = codeText(item.vaccineCode) || "Unnamed vaccine";
+        if (!groups[name]) {
+          groups[name] = { name: name, doses: 0, latest: "", latestTime: -Infinity };
+          order.push(name);
+        }
+        var group = groups[name];
+        group.doses += 1;
+        var time = Date.parse(item.occurrenceDateTime || "");
+        if (!isNaN(time) && time > group.latestTime) {
+          group.latest = item.occurrenceDateTime;
+          group.latestTime = time;
+        }
+      });
+      var items = order.map(function (name) { return groups[name]; });
+      items.sort(function (a, b) { return b.latestTime - a.latestTime; });
+      return { ok: true, items: items };
+    }
+
+    // The patient sees, for example:
+    // "Influenza, seasonal, injectable, preservative free: 10 doses, most recent Mar 3, 2025"
+    // or "...: 1 dose, date not recorded" when no dose has a date.
+    function immunizationLine(group) {
+      var doses = group.doses + (group.doses === 1 ? " dose" : " doses");
+      var when = group.latest ? "most recent " + formatDate(group.latest) : "date not recorded";
+      return group.name + ": " + doses + ", " + when;
+    }
+
+    // Fills one list from a search result ({ ok, items }).
+    // Failed search: one line saying the section could not be loaded (styled as an error).
+    // Worked but empty: "None recorded in your health record."
+    // Otherwise: one line per item, using label() to read its name.
+    function fillList(id, sectionName, result, label) {
       var list = document.getElementById(id);
       list.textContent = "";
-      if (!items.length) {
-        var empty = document.createElement("li");
-        empty.textContent = "None recorded";
-        list.appendChild(empty);
+      if (!result.ok) {
+        addListMessage(list, failedText(sectionName), "error");
         return;
       }
-      items.forEach(function (item) {
+      if (!result.items.length) {
+        addListMessage(list, EMPTY_TEXT, "muted");
+        return;
+      }
+      result.items.forEach(function (item) {
         var li = document.createElement("li");
         li.textContent = label(item) || "Unnamed";
         list.appendChild(li);
       });
     }
 
-    // SMART Health Link: encrypt the IPS, host it on the public SHL demo API,
-    // then put that short manifest URL in the link. Spec:
-    // https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html
-    async function createHealthLink(data) {
-      var status = document.getElementById("share-status");
-      status.textContent = "Encrypting the summary…";
-      var jose = await import("https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm");
-      var bundle = ipsBundle(data);
-      var keyBytes = crypto.getRandomValues(new Uint8Array(32));
-      var key = base64url(keyBytes);
-      var token = await new jose.CompactEncrypt(new TextEncoder().encode(JSON.stringify(bundle)))
-        .setProtectedHeader({ alg: "dir", enc: "A256GCM", cty: "application/fhir+json" })
-        .encrypt(keyBytes);
-
-      status.textContent = "Hosting the encrypted file…";
-      var created = await fetch("https://api.vaxx.link/api/shl", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}"
-      });
-      if (!created.ok) throw new Error("Could not create a health link (" + created.status + ").");
-      var shl = await created.json();
-      var uploaded = await fetch("https://api.vaxx.link/api/shl/" + encodeURIComponent(shl.id) + "/file", {
-        method: "POST",
-        headers: {
-          "content-type": "application/fhir+json",
-          authorization: "Bearer " + shl.managementToken
-        },
-        body: token
-      });
-      if (!uploaded.ok) throw new Error("Could not host the encrypted summary (" + uploaded.status + ").");
-
-      var payload = {
-        url: "https://api.vaxx.link/api/shl/" + shl.id,
-        key: key,
-        label: "International Patient Summary"
-      };
-      var shlink = "shlink:/" + base64url(JSON.stringify(payload));
-      var viewer = "https://viewer.tcpdev.org/shlink.html#" + shlink;
-
-      var box = document.getElementById("share-link");
-      box.hidden = false;
-      box.value = viewer;
-      await drawQr(viewer);
-      status.textContent = "Scan this code, or copy the link.";
-    }
-
-    function drawQr(text) {
-      var holder = document.getElementById("qr");
-      holder.style.display = "block";
-      holder.textContent = "";
-      new QRCode(holder, {
-        text: text,
-        width: 240,
-        height: 240,
-        correctLevel: QRCode.CorrectLevel.L
-      });
-    }
-
-    function ipsBundle(data) {
-      var patient = data.patient;
-      var entries = [entry(patient)];
-      var problems = data.problems.map(entry);
-      var allergies = data.allergies.map(entry);
-      var medications = data.medications.map(entry);
-      var immunizations = data.immunizations.map(entry);
-      var results = data.results.map(entry);
-      entries = entries.concat(problems, allergies, medications, immunizations, results);
-
-      var composition = {
-        resourceType: "Composition",
-        status: "final",
-        type: loinc("60591-5", "Patient summary Document"),
-        subject: { reference: "urn:uuid:" + patient.id },
-        date: new Date().toISOString(),
-        title: "International Patient Summary",
-        author: [{ display: "SMART Patient App" }],
-        section: [
-          section("Problems", "11450-4", problems),
-          section("Allergies and intolerances", "48765-2", allergies),
-          section("Medications", "10160-0", medications),
-          section("Immunizations", "11369-6", immunizations),
-          section("Results", "30954-2", results)
-        ]
-      };
-      entries.unshift(entry(composition));
-
-      return {
-        resourceType: "Bundle",
-        type: "document",
-        timestamp: new Date().toISOString(),
-        entry: entries
-      };
-    }
-
-    function entry(resource) {
-      if (!resource.id) resource.id = crypto.randomUUID();
-      return { fullUrl: "urn:uuid:" + resource.id, resource: resource };
-    }
-
-    function section(title, code, entries) {
-      var section = { title: title, code: loinc(code, title) };
-      if (entries.length) {
-        section.entry = entries.map(function (item) { return { reference: item.fullUrl }; });
-      } else {
-        section.emptyReason = { text: "No information available" };
-      }
-      return section;
-    }
-
-    function loinc(code, display) {
-      return { coding: [{ system: "http://loinc.org", code: code, display: display }] };
+    // Adds a single message line (empty or failed) to a list.
+    function addListMessage(list, text, className) {
+      var li = document.createElement("li");
+      li.className = className;
+      li.textContent = text;
+      list.appendChild(li);
     }
 
     function codeText(codeable) {
@@ -269,20 +534,251 @@
       return (coding && (coding.display || coding.code)) || "";
     }
 
-    function medicationName(resource) {
-      return codeText(resource.medicationCodeableConcept)
-        || (resource.medicationReference && resource.medicationReference.display)
-        || "Medication";
+    // ---- Problems and Medications: grouped, split into Current and Past ----
+
+    var NAME_MISSING = "Name not available in your record";
+
+    // Reads the medicine name, trying in order:
+    // 1. MedicationRequest.medicationCodeableConcept (text or first coding display),
+    // 2. medicationReference.display,
+    // 3. the Medication record that medicationReference.reference points to,
+    //    either contained in the prescription ("#id") or sent by the server
+    //    through _include ("Medication/id"); its Medication.code is the name.
+    // Returns "" when none of these has a name, so the page shows
+    // "Name not available in your record".
+    function medicationName(resource, included) {
+      var direct = codeText(resource.medicationCodeableConcept)
+        || (resource.medicationReference && resource.medicationReference.display);
+      if (direct) return direct;
+      var medication = referencedMedication(resource, included || {});
+      return medication ? codeText(medication.code) : "";
     }
 
-    function resultLine(resource) {
-      var name = codeText(resource.code) || "Result";
-      var quantity = resource.valueQuantity;
-      if (quantity && quantity.value != null) {
-        return name + ": " + quantity.value + (quantity.unit ? " " + quantity.unit : "");
+    // Finds the Medication a prescription points to. "#id" looks in the
+    // prescription's contained resources; "Medication/id" (or a full URL ending
+    // in it) looks in the records the server included. Returns null if not found.
+    function referencedMedication(resource, included) {
+      var ref = resource.medicationReference && resource.medicationReference.reference;
+      if (!ref) return null;
+      if (ref.charAt(0) === "#") {
+        return (resource.contained || []).filter(function (item) {
+          return item && item.resourceType === "Medication" && item.id === ref.slice(1);
+        })[0] || null;
       }
-      if (resource.valueString) return name + ": " + resource.valueString;
-      return name;
+      var match = /(Medication\/[^\/?#]+)(?:\/_history\/[^\/]+)?$/.exec(ref);
+      return match ? included[match[1]] || null : null;
+    }
+
+    // Collapses repeated records into one entry per name.
+    // keyOf(item) says which records belong together, nameOf(item) is the text
+    // shown, dateOf(item) is the FHIR date to compare. Each group keeps how many
+    // records it has and the most recent date. Groups are returned most recent
+    // first; groups with no dates go last.
+    function groupByName(items, keyOf, nameOf, dateOf) {
+      var groups = {};
+      var order = [];
+      items.forEach(function (item) {
+        var key = keyOf(item);
+        if (!groups[key]) {
+          groups[key] = { name: nameOf(item), count: 0, latest: "", latestTime: -Infinity, source: item };
+          order.push(key);
+        }
+        var group = groups[key];
+        group.count += 1;
+        var date = dateOf(item) || "";
+        var time = Date.parse(date);
+        if (!isNaN(time) && time > group.latestTime) {
+          group.latest = date;
+          group.latestTime = time;
+        }
+      });
+      return order.map(function (key) { return groups[key]; })
+        .sort(function (a, b) { return b.latestTime - a.latestTime; });
+    }
+
+    // Builds one line of text for a group, for example
+    // "Gingivitis (disorder): most recent onset Mar 3, 2015 (recorded 3 times)" or
+    // "lisinopril 10 MG Oral Tablet: last prescribed Nov 19, 2024 (9 prescriptions)".
+    // labels: { one, many, count(n) } — the date wording for a single record,
+    // the wording for repeated records, and the text for how many there were.
+    // A group with no dates says "date not recorded".
+    function groupLine(group, labels) {
+      var repeated = group.count > 1;
+      var when = group.latest
+        ? (repeated ? labels.many : labels.one) + " " + formatDate(group.latest)
+        : "date not recorded";
+      return group.name + ": " + when + (repeated ? " (" + labels.count(group.count) + ")" : "");
+    }
+
+    // Problems card. Reads Condition.code (text or first coding display),
+    // Condition.clinicalStatus and Condition.onsetDateTime (or onsetPeriod.start).
+    // Skips records whose verificationStatus is "entered-in-error" (recorded by
+    // mistake). Active, recurrence and relapse go under "Current problems";
+    // resolved, inactive and remission under "Past problems" (collapsed). A record
+    // with no clinicalStatus stays under Current, marked "status not recorded",
+    // so nothing is hidden. The patient sees each problem once with its most
+    // recent onset date, disorders first, then "Other findings and situations".
+    function showProblems(result) {
+      var container = document.getElementById("problems");
+      container.textContent = "";
+      if (!result.ok) {
+        addMessage(container, failedText("problems"), "error");
+        return;
+      }
+      var items = result.items.filter(function (item) {
+        return codingCode(item.verificationStatus) !== "entered-in-error";
+      });
+      if (!items.length) {
+        addMessage(container, EMPTY_TEXT, "muted");
+        return;
+      }
+      var current = [];
+      var past = [];
+      items.forEach(function (item) {
+        var status = codingCode(item.clinicalStatus);
+        if (status === "resolved" || status === "inactive" || status === "remission") past.push(item);
+        else current.push(item);
+      });
+
+      // One group per name; a record with no status gets its own group and label.
+      function group(list) {
+        return groupByName(list,
+          function (item) { return problemName(item) + (codingCode(item.clinicalStatus) ? "" : "|no-status"); },
+          function (item) { return problemName(item) + (codingCode(item.clinicalStatus) ? "" : " (status not recorded)"); },
+          function (item) { return item.onsetDateTime || (item.onsetPeriod && item.onsetPeriod.start); });
+      }
+      function line(g) {
+        return groupLine(g, { one: "onset", many: "most recent onset", count: function (n) { return "recorded " + n + " times"; } });
+      }
+
+      addGroupHeading(container, "Current problems");
+      addProblemLists(container, group(current), line);
+      var details = addPastSection(container, "Past problems", past.length ? group(past).length : 0);
+      addProblemLists(details, group(past), line);
+    }
+
+    // Name shown for a problem: Condition.code text or first coding display.
+    function problemName(item) {
+      return codeText(item.code) || NAME_MISSING;
+    }
+
+    // Puts groups whose SNOMED text ends in "(disorder)" first, then the rest
+    // under the small subheading "Other findings and situations".
+    // An empty list shows "None recorded in your health record."
+    function addProblemLists(parent, groups, line) {
+      if (!groups.length) {
+        addMessage(parent, EMPTY_TEXT, "muted");
+        return;
+      }
+      var disorders = groups.filter(function (g) { return /\(disorder\)\s*$/i.test(g.name.replace(/ \(status not recorded\)$/, "")); });
+      var others = groups.filter(function (g) { return disorders.indexOf(g) === -1; });
+      if (disorders.length) addList(parent, disorders, line);
+      if (others.length) {
+        var sub = document.createElement("p");
+        sub.className = "subheading";
+        sub.textContent = "Other findings and situations";
+        parent.appendChild(sub);
+        addList(parent, others, line);
+      }
+    }
+
+    // Medications card. Reads MedicationRequest.status, the medicine name (see
+    // medicationName, which also uses the included Medication records) and
+    // authoredOn. Skips "entered-in-error" records.
+    // Status "active" goes under "Current medications"; stopped, completed and
+    // every other status go under "Past medications" (collapsed). The patient
+    // sees each medicine once with its most recent prescribed date and how many
+    // prescriptions there were. Records with no name are grouped by the
+    // Medication they point to, so different unnamed medicines are never merged.
+    function showMedications(result) {
+      var container = document.getElementById("medications");
+      container.textContent = "";
+      if (!result.ok) {
+        addMessage(container, failedText("medications"), "error");
+        return;
+      }
+      var items = result.items.filter(function (item) { return item.status !== "entered-in-error"; });
+      if (!items.length) {
+        addMessage(container, EMPTY_TEXT, "muted");
+        return;
+      }
+      var included = result.included || {};
+      function group(list) {
+        return groupByName(list,
+          function (item) {
+            var name = medicationName(item, included);
+            if (name) return "name|" + name;
+            var ref = item.medicationReference && item.medicationReference.reference;
+            return ref ? "ref|" + ref : "id|" + (item.id || Math.random());
+          },
+          function (item) { return medicationName(item, included) || NAME_MISSING; },
+          function (item) { return item.authoredOn; });
+      }
+      function line(g) {
+        return groupLine(g, { one: "prescribed", many: "last prescribed", count: function (n) { return n + " prescriptions"; } });
+      }
+
+      var current = group(items.filter(function (item) { return item.status === "active"; }));
+      var past = group(items.filter(function (item) { return item.status !== "active"; }));
+
+      addGroupHeading(container, "Current medications");
+      if (current.length) addList(container, current, line);
+      else addMessage(container, EMPTY_TEXT, "muted");
+
+      var details = addPastSection(container, "Past medications", past.length);
+      if (past.length) addList(details, past, line);
+      else addMessage(details, EMPTY_TEXT, "muted");
+    }
+
+    // Adds a "Current …" heading inside a card.
+    function addGroupHeading(parent, text) {
+      var heading = document.createElement("h3");
+      heading.className = "group-heading";
+      heading.textContent = text;
+      parent.appendChild(heading);
+    }
+
+    // Adds a collapsed "Past …" section (a <details> element, closed by
+    // default). The patient sees "Past problems (5) – show" and clicks or
+    // presses Enter to expand it. Returns the element to put the list in.
+    function addPastSection(parent, title, count) {
+      var details = document.createElement("details");
+      details.className = "past";
+      var summary = document.createElement("summary");
+      summary.textContent = title + " (" + count + ") ";
+      var hint = document.createElement("span");
+      hint.className = "hint";
+      hint.textContent = "– show or hide";
+      summary.appendChild(hint);
+      details.appendChild(summary);
+      parent.appendChild(details);
+      return details;
+    }
+
+    // Adds a bulleted list with one line per group.
+    function addList(parent, groups, line) {
+      var list = document.createElement("ul");
+      groups.forEach(function (g) {
+        var li = document.createElement("li");
+        li.textContent = line(g);
+        list.appendChild(li);
+      });
+      parent.appendChild(list);
+    }
+
+    // Adds a one-line message (empty or failed) as a paragraph.
+    function addMessage(parent, text, className) {
+      var p = document.createElement("p");
+      p.className = className;
+      p.textContent = text;
+      parent.appendChild(p);
+    }
+
+    // Reads the first coding's code from a CodeableConcept, such as
+    // Condition.clinicalStatus -> "active". Returns "" when missing.
+    function codingCode(codeable) {
+      var coding = codeable && Array.isArray(codeable.coding) ? codeable.coding[0] : null;
+      return (coding && coding.code) || "";
     }
 
     function formatName(patient) {
@@ -306,17 +802,505 @@
       return age + " years";
     }
 
-    function base64url(value) {
-      var bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
-      var binary = "";
-      bytes.forEach(function (byte) { binary += String.fromCharCode(byte); });
-      return btoa(binary).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_");
-    }
-
     function showError(error) {
       var node = document.getElementById("error");
       node.hidden = false;
       node.textContent = (error && error.message) || String(error);
+    }
+
+    // ---- Print ----
+
+    // "Print my summary" fills in today's date for the print heading, then
+    // opens the browser's print dialog. The @media print styles hide buttons,
+    // the form and the sign-out link, and show the heading and footer.
+    document.getElementById("print").addEventListener("click", function () {
+      setPrintDate();
+      window.print();
+    });
+    // Before printing (button or browser menu, Ctrl+P / Cmd+P): fill in the
+    // date and open every collapsed "Past …" section so nothing is hidden on
+    // paper. After printing, close the ones that were closed before.
+    var closedForPrint = [];
+    window.addEventListener("beforeprint", function () {
+      setPrintDate();
+      closedForPrint = Array.prototype.filter.call(document.querySelectorAll("details"), function (d) { return !d.open; });
+      closedForPrint.forEach(function (d) { d.open = true; });
+    });
+    window.addEventListener("afterprint", function () {
+      closedForPrint.forEach(function (d) { d.open = false; });
+      closedForPrint = [];
+    });
+
+    // Writes today's date, such as "Dec 10, 2026", into "Printed on …".
+    function setPrintDate() {
+      document.getElementById("print-date").textContent = new Date()
+        .toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    }
+
+    // ---- Next appointment (entered by the patient, kept in this browser only) ----
+
+    // The appointment shown on screen: { date: "2026-12-22", time: "14:30",
+    // clinic: "...", reason: "..." } or null. Kept in memory too, so it still
+    // shows for this visit when the browser refuses to store it.
+    var appointment = null;
+    var appointmentKey = "";
+
+    // Runs once the patient is known. Reads any saved appointment for this
+    // patient from localStorage and wires up the buttons and the form.
+    // Nothing here calls the FHIR server.
+    function setUpAppointment(patientId) {
+      appointmentKey = "smart-patient-app:appointment:" + patientId;
+      appointment = readStoredAppointment();
+
+      document.getElementById("appointment-add").addEventListener("click", function () { openAppointmentForm(); });
+      document.getElementById("appointment-edit").addEventListener("click", function () { openAppointmentForm(); });
+      document.getElementById("appointment-cancel").addEventListener("click", function () {
+        setAppointmentStatus("");
+        showAppointment();
+      });
+      document.getElementById("appointment-clear").addEventListener("click", clearAppointment);
+      document.getElementById("appointment-ics").addEventListener("click", function () {
+        if (appointment) downloadIcs(appointment);
+      });
+      document.getElementById("appointment-form").addEventListener("submit", saveAppointment);
+
+      showAppointment();
+    }
+
+    // Reads the saved appointment from localStorage (wrapped in try/catch,
+    // because storage can be blocked or full). Returns null when nothing is
+    // saved or what is saved can't be read, and says so in the second case.
+    function readStoredAppointment() {
+      try {
+        var raw = localStorage.getItem(appointmentKey);
+        if (!raw) return null;
+        var saved = JSON.parse(raw);
+        return saved && isValidDate(saved.date) ? saved : null;
+      } catch (error) {
+        setAppointmentStatus("Your saved appointment could not be read from this browser.");
+        return null;
+      }
+    }
+
+    // Writes the appointment to localStorage. Returns true when it was saved,
+    // false when the browser refused (private mode, storage blocked or full).
+    function storeAppointment(value) {
+      try {
+        if (value) {
+          localStorage.setItem(appointmentKey, JSON.stringify(value));
+        } else {
+          localStorage.removeItem(appointmentKey);
+        }
+        return true;
+      } catch (error) {
+        return false;
+      }
+    }
+
+    // Shows the right part of the card: the details with a countdown and
+    // buttons, or "No upcoming appointment added." with an Add button.
+    function showAppointment() {
+      document.getElementById("appointment-form").hidden = true;
+      document.getElementById("appointment-empty").hidden = !!appointment;
+      document.getElementById("appointment-view").hidden = !appointment;
+      if (!appointment) return;
+
+      document.getElementById("appointment-date").textContent = formatDate(appointment.date);
+      setOptionalText("appointment-time", appointment.time ? formatTime(appointment.time) : "");
+      setOptionalText("appointment-clinic", appointment.clinic);
+      setOptionalText("appointment-reason", appointment.reason);
+      document.getElementById("appointment-countdown").textContent = countdownText(appointment.date);
+    }
+
+    // Writes a detail, or "Not added" in italics when the patient left it blank.
+    function setOptionalText(elementId, text) {
+      var node = document.getElementById(elementId);
+      node.textContent = text || "Not added";
+      node.className = text ? "" : "not-recorded";
+    }
+
+    // Opens the form, filled with the current appointment when editing,
+    // and moves focus to the date field (which shows a calendar picker).
+    function openAppointmentForm() {
+      var current = appointment || {};
+      document.getElementById("appointment-date-input").value = current.date || "";
+      document.getElementById("appointment-time-input").value = current.time || "";
+      document.getElementById("appointment-clinic-input").value = current.clinic || "";
+      document.getElementById("appointment-reason-input").value = current.reason || "";
+      document.getElementById("appointment-form-error").hidden = true;
+      document.getElementById("appointment-empty").hidden = true;
+      document.getElementById("appointment-view").hidden = true;
+      document.getElementById("appointment-form").hidden = false;
+      document.getElementById("appointment-date-input").focus();
+    }
+
+    // Save button. Reads the four fields, requires a valid date, keeps the
+    // appointment in memory and tries to store it in this browser.
+    // The patient sees the details, or a note that it could not be saved and
+    // will only show for this visit. The form is never sent anywhere.
+    function saveAppointment(event) {
+      event.preventDefault();
+      var date = document.getElementById("appointment-date-input").value;
+      if (!isValidDate(date)) {
+        var formError = document.getElementById("appointment-form-error");
+        formError.textContent = "Choose a date for the appointment.";
+        formError.hidden = false;
+        document.getElementById("appointment-date-input").focus();
+        return;
+      }
+      appointment = {
+        date: date,
+        time: document.getElementById("appointment-time-input").value,
+        clinic: document.getElementById("appointment-clinic-input").value.trim(),
+        reason: document.getElementById("appointment-reason-input").value.trim()
+      };
+      setAppointmentStatus(storeAppointment(appointment)
+        ? "Saved in this browser."
+        : "Could not save this appointment in your browser. It will show for this visit only.");
+      showAppointment();
+    }
+
+    // Clear button. Removes the appointment from the screen and from storage.
+    function clearAppointment() {
+      appointment = null;
+      setAppointmentStatus(storeAppointment(null)
+        ? "Appointment cleared."
+        : "Cleared for this visit, but the saved copy in this browser could not be removed.");
+      showAppointment();
+    }
+
+    function setAppointmentStatus(text) {
+      document.getElementById("appointment-status").textContent = text;
+    }
+
+    // Checks for a real calendar date written as YYYY-MM-DD.
+    function isValidDate(value) {
+      var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+      if (!match) return false;
+      var date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      return date.getMonth() === Number(match[2]) - 1 && date.getDate() === Number(match[3]);
+    }
+
+    // Counts whole calendar days from today to the appointment date (local time).
+    // The patient sees "Today", "Tomorrow", "In 12 days", or
+    // "This appointment date has passed."
+    function countdownText(dateValue) {
+      var parts = dateValue.split("-").map(Number);
+      var target = new Date(parts[0], parts[1] - 1, parts[2]);
+      var now = new Date();
+      var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      // Math.round absorbs the one-hour shift on daylight-saving days.
+      var days = Math.round((target - today) / 86400000);
+      if (days < 0) return "This appointment date has passed.";
+      if (days === 0) return "Today";
+      if (days === 1) return "Tomorrow";
+      return "In " + days + " days";
+    }
+
+    // Turns "14:30" into the patient's local style, such as "2:30 PM".
+    function formatTime(value) {
+      var parts = value.split(":").map(Number);
+      return new Date(2000, 0, 1, parts[0], parts[1])
+        .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    }
+
+    // "Add to my calendar". Builds a standard iCalendar (.ics) file in the
+    // browser and downloads it; nothing is uploaded. With a time, the event
+    // lasts one hour in the device's local time; without one, it is an
+    // all-day event. The clinic is the title and location, the reason is the
+    // description.
+    function downloadIcs(item) {
+      var d = item.date.replace(/-/g, "");
+      var lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//SMART Patient App//Next appointment//EN",
+        "CALSCALE:GREGORIAN",
+        "BEGIN:VEVENT",
+        "UID:" + Date.now() + "-" + Math.random().toString(36).slice(2) + "@smart-patient-app",
+        "DTSTAMP:" + new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")
+      ];
+      if (item.time) {
+        var parts = item.date.split("-").map(Number);
+        var hm = item.time.split(":").map(Number);
+        var start = new Date(parts[0], parts[1] - 1, parts[2], hm[0], hm[1]);
+        var end = new Date(start.getTime() + 60 * 60 * 1000);
+        lines.push("DTSTART:" + icsLocalTime(start), "DTEND:" + icsLocalTime(end));
+      } else {
+        var parts2 = item.date.split("-").map(Number);
+        var next = new Date(parts2[0], parts2[1] - 1, parts2[2] + 1);
+        lines.push("DTSTART;VALUE=DATE:" + d, "DTEND;VALUE=DATE:" + icsLocalTime(next).slice(0, 8));
+      }
+      lines.push("SUMMARY:" + icsText(item.clinic ? "Appointment: " + item.clinic : "Appointment"));
+      if (item.clinic) lines.push("LOCATION:" + icsText(item.clinic));
+      if (item.reason) lines.push("DESCRIPTION:" + icsText("Reason for visit: " + item.reason));
+      lines.push("END:VEVENT", "END:VCALENDAR");
+
+      var body = lines.map(foldIcsLine).join("\r\n") + "\r\n";
+      var blob = new Blob([body], { type: "text/calendar;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = "appointment-" + item.date + ".ics";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+
+    // Formats a Date as local "floating" time, 20261222T143000, which
+    // calendars read as the time on the device that opens the file.
+    function icsLocalTime(date) {
+      function pad(n) { return String(n).padStart(2, "0"); }
+      return date.getFullYear() + pad(date.getMonth() + 1) + pad(date.getDate())
+        + "T" + pad(date.getHours()) + pad(date.getMinutes()) + "00";
+    }
+
+    // Escapes text the way iCalendar requires (backslash, semicolon, comma, new line).
+    function icsText(value) {
+      return String(value).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+    }
+
+    // iCalendar lines should be at most 75 characters; longer ones continue
+    // on the next line starting with a space.
+    function foldIcsLine(line) {
+      var out = [];
+      while (line.length > 74) {
+        out.push(line.slice(0, 74));
+        line = " " + line.slice(74);
+      }
+      out.push(line);
+      return out.join("\r\n");
+    }
+
+    // ---- Recent results ----
+
+    // Requests its own search, separate from the rest of the summary:
+    // GET Observation?patient=<signed-in patient id>&code=<every code in CODES>&_count=100.
+    // pageLimit 0 follows every "next" page; flat returns one array of Observations.
+    // The patient sees the four result rows, "None recorded in your health record."
+    // when the search found nothing, or "Could not load recent results. This does
+    // not mean there are none." when the request failed.
+    function loadResults(client) {
+      var codeList = [].concat(CODES.height, CODES.bpPanel, CODES.systolic, CODES.diastolic, CODES.hdl, CODES.ldl)
+        .map(function (code) { return LOINC + "|" + code; })
+        .join(",");
+      var query = "Observation?patient=" + encodeURIComponent(client.patient.id)
+        + "&code=" + encodeURIComponent(codeList)
+        + "&_count=100";
+
+      return client.request(query, { pageLimit: 0, flat: true })
+        .then(function (observations) {
+          if (!Array.isArray(observations)) {
+            showResultsError();
+            return;
+          }
+          var list = observations.filter(function (resource) {
+            return resource && resource.resourceType === "Observation";
+          });
+          showResults(list);
+        })
+        .catch(function () {
+          showResultsError();
+        });
+    }
+
+    // Reads the matched Observations and fills the four rows.
+    // The patient sees Height, Blood pressure, HDL and LDL, each with its value,
+    // unit and "Measured <date>", or "Not recorded" for a row with no value.
+    // An empty list shows "None recorded in your health record." instead of the rows.
+    function showResults(observations) {
+      finishResultsLoading();
+      if (observations.length === 0) {
+        document.getElementById("results-empty").hidden = false;
+        return;
+      }
+      document.getElementById("results-list").hidden = false;
+      renderHeightRow("result-height", latestWithCode(observations, CODES.height));
+      renderQuantityRow("result-hdl", latestWithCode(observations, CODES.hdl));
+      renderQuantityRow("result-ldl", latestWithCode(observations, CODES.ldl));
+      renderBloodPressure("result-bp", observations);
+    }
+
+    // Shows the failed-request message under "Recent results" and hides the rows.
+    function showResultsError() {
+      finishResultsLoading();
+      var node = document.getElementById("results-error");
+      node.hidden = false;
+      node.textContent = failedText("recent results");
+    }
+
+    // Hides the "Loading your results…" line.
+    function finishResultsLoading() {
+      document.getElementById("results-loading").hidden = true;
+      document.getElementById("results").setAttribute("aria-busy", "false");
+    }
+
+    // Checks whether a CodeableConcept (Observation.code or component.code)
+    // has a LOINC coding with any of the given codes (a list from CODES).
+    function hasLoincCode(codeableConcept, codes) {
+      var codings = codeableConcept && Array.isArray(codeableConcept.coding) ? codeableConcept.coding : [];
+      return codings.some(function (coding) {
+        return coding && codes.indexOf(coding.code) !== -1 && (!coding.system || coding.system === LOINC);
+      });
+    }
+
+    // Reads the result's date: effectiveDateTime first, then effectivePeriod.start,
+    // then issued. Returns "" when the resource has no date.
+    function observationDate(observation) {
+      return observation.effectiveDateTime
+        || (observation.effectivePeriod && observation.effectivePeriod.start)
+        || observation.issued
+        || "";
+    }
+
+    // Keeps Observations whose Observation.code matches any of the given codes
+    // and returns the most recent one by date. Undated results count as oldest.
+    // Returns null when there is no match, so the row shows "Not recorded".
+    function latestWithCode(observations, codes) {
+      var latest = null;
+      var latestTime = -Infinity;
+      observations.forEach(function (observation) {
+        if (!hasLoincCode(observation.code, codes)) return;
+        var time = Date.parse(observationDate(observation));
+        if (isNaN(time)) time = -Infinity;
+        if (latest === null || time > latestTime) {
+          latest = observation;
+          latestTime = time;
+        }
+      });
+      return latest;
+    }
+
+    // Reads valueQuantity.value and valueQuantity.unit (or .code when unit is blank).
+    // Returns text such as "62.8 mg/dL", or "" when there is no number.
+    function formatQuantity(quantity) {
+      if (!quantity || typeof quantity.value !== "number") return "";
+      var number = quantity.value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+      return (number + " " + displayUnit(quantity)).trim();
+    }
+
+    // Reads valueQuantity.unit (or .code when unit is blank) and turns the UCUM
+    // code "mm[Hg]" into the familiar "mmHg". Other units are shown as sent.
+    function displayUnit(quantity) {
+      var unit = (quantity && (quantity.unit || quantity.code)) || "";
+      return unit === "mm[Hg]" ? "mmHg" : unit;
+    }
+
+    // Fills one row from one Observation's valueQuantity.
+    // The patient sees the number and unit with "Measured <date>" under it,
+    // or "Not recorded".
+    function renderQuantityRow(elementId, observation) {
+      var text = observation ? formatQuantity(observation.valueQuantity) : "";
+      renderRow(elementId, text, observation ? observationDate(observation) : "");
+    }
+
+    // Height row. Reads valueQuantity from the newest height Observation.
+    // The patient sees "5 ft 9 in (176.4 cm)" with "Measured <date>",
+    // or "Not recorded".
+    function renderHeightRow(elementId, observation) {
+      var text = observation ? formatHeight(observation.valueQuantity) : "";
+      renderRow(elementId, text, observation ? observationDate(observation) : "");
+    }
+
+    // Reads valueQuantity.value and its unit (unit, or code when unit is blank).
+    // When the unit is "cm", converts to feet and inches (1 in = 2.54 cm),
+    // rounding to the nearest inch; 12 inches rolls over to the next foot, so
+    // it never shows "12 in". Keeps centimeters in brackets, to one decimal.
+    // Any other unit is shown as the server sent it. Returns "" with no number.
+    function formatHeight(quantity) {
+      if (!quantity || typeof quantity.value !== "number") return "";
+      var unit = quantity.unit || quantity.code || "";
+      if (unit !== "cm") return formatQuantity(quantity);
+      var totalInches = quantity.value / 2.54;
+      var feet = Math.floor(totalInches / 12);
+      var inches = Math.round(totalInches - feet * 12);
+      if (inches === 12) {
+        feet += 1;
+        inches = 0;
+      }
+      var cm = quantity.value.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      return feet + " ft " + inches + " in (" + cm + " cm)";
+    }
+
+    // Blood pressure. Prefers the newest panel (85354-9 or 55284-4) and reads systolic (8480-6)
+    // and diastolic (8462-4) from its component list. If there is no panel, uses the
+    // newest separate systolic and diastolic Observations instead.
+    // The patient sees "120/80 mmHg" with a date, or "Not recorded".
+    function renderBloodPressure(elementId, observations) {
+      var panel = latestWithCode(observations, CODES.bpPanel);
+      var systolic = null;
+      var diastolic = null;
+      var date = "";
+
+      if (panel) {
+        var components = Array.isArray(panel.component) ? panel.component : [];
+        components.forEach(function (component) {
+          if (hasLoincCode(component.code, CODES.systolic)) {
+            systolic = component.valueQuantity;
+          } else if (hasLoincCode(component.code, CODES.diastolic)) {
+            diastolic = component.valueQuantity;
+          }
+        });
+        date = observationDate(panel);
+      } else {
+        var systolicObs = latestWithCode(observations, CODES.systolic);
+        var diastolicObs = latestWithCode(observations, CODES.diastolic);
+        systolic = systolicObs ? systolicObs.valueQuantity : null;
+        diastolic = diastolicObs ? diastolicObs.valueQuantity : null;
+        date = observationDate(systolicObs || diastolicObs || {});
+      }
+
+      renderRow(elementId, formatBloodPressure(systolic, diastolic), date);
+    }
+
+    // Joins systolic and diastolic quantities into "120/80 mmHg".
+    // If only one number exists, names it so the patient is not misled.
+    function formatBloodPressure(systolic, diastolic) {
+      var hasSys = systolic && typeof systolic.value === "number";
+      var hasDia = diastolic && typeof diastolic.value === "number";
+      var unit = displayUnit(hasSys ? systolic : (hasDia ? diastolic : null));
+      var round = function (q) { return Math.round(q.value).toString(); };
+      if (hasSys && hasDia) return (round(systolic) + "/" + round(diastolic) + " " + unit).trim();
+      if (hasSys) return ("Systolic " + round(systolic) + " " + unit + ", diastolic not recorded").replace(/\s+,/, ",");
+      if (hasDia) return ("Diastolic " + round(diastolic) + " " + unit + ", systolic not recorded").replace(/\s+,/, ",");
+      return "";
+    }
+
+    // Writes a value and an optional "Measured <date>" into a result row.
+    // Empty text becomes "Not recorded".
+    function renderRow(elementId, text, date) {
+      var cell = document.getElementById(elementId);
+      cell.textContent = "";
+
+      var value = document.createElement("span");
+      value.className = text ? "value" : "value not-recorded";
+      value.textContent = text || "Not recorded";
+      cell.appendChild(value);
+
+      if (text && date) {
+        var time = document.createElement("time");
+        time.className = "date";
+        time.dateTime = date;
+        time.textContent = "Measured " + formatDate(date);
+        cell.appendChild(time);
+      }
+    }
+
+    // Turns a FHIR date ("2019-03-04" or "2019-03-04T10:15:00-05:00") into
+    // "Mar 4, 2019". Date-only values are read as calendar dates so they don't
+    // shift a day in time zones west of UTC.
+    function formatDate(value) {
+      var dateOnly = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/.exec(value);
+      var date;
+      if (dateOnly) {
+        if (!dateOnly[2]) return dateOnly[1];
+        date = new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3] || 1));
+      } else {
+        date = new Date(value);
+      }
+      if (isNaN(date.getTime())) return value;
+      return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
     }
   </script>
 </body>
