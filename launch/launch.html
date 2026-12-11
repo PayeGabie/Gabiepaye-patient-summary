@@ -88,11 +88,13 @@
     }
 
     function authorize(patientId) {
-      // Slot 2 is the patient id. Slot 5 (the 1) is skip_login, so the sandbox
-      // does not show its 10-person dropdown.
+      // Slot 2 is the patient id. Slot 5 is skip_login. It is 0 so the sandbox
+      // still shows its Patient Login page (authentication), with the patient
+      // picked here, before the Authorize App Launch page (authorization,
+      // where the scopes are approved). Setting it to 1 would skip Patient Login.
       var launchOptions = [
         3, patientId, "", "AUTO",
-        1, 0, 0,
+        0, 0, 0,
         "", "", "", "", "", "", "",
         0, 1, ""
       ];
